@@ -23,5 +23,10 @@
     "api_key_env": "OLLAMA_API_KEY",
     "base_url": "http://localhost:11434/v1",
     "model": "llama3.2:3b"
+  },
+  "llamacpp-qwen4": {
+    "api_key_env": "LLAMACPP_API_KEY",
+    "base_url": "http://localhost:9931/v1",
+    "model": "qwen4-35b-256k"
   }
 }

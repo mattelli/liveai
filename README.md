@@ -1208,14 +1208,14 @@ Notes:
 ## System Notes
 
 ```
-CPU - AMD Ryzen 7 7735HS with Radeon Graphics - 8 Cores
-RAM - 24 GB
+CPU - AMD Ryzen 9 9950X3D 16-Core Processor - 16 Cores
+RAM - 32 GB
 
-APU - AMD Radeon(TM) Graphics - Primary/Integrated
-VRAM - 4096 MB - LPDDR5 800 MHz
+GPU-1 - dvanced Micro Devices, Inc. [AMD/ATI] Granite Ridge [Radeon Graphics] (rev c9) (4GB VRAM)
+GPU-2 - NVIDIA Corporation GB203 [GeForce RTX 5070 Ti] (rev a1)
 
-Windows Edition - Windows 11 Professional (64 bit)
-Windows Version - 25H2
+
+Linux Ubuntu - 26.04 LTS (64 bit)
 ```
 
 The processing is done through CPU.
