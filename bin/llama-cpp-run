@@ -108,8 +108,9 @@ run_qwen4_35b_512k() {
         -ot "per_layer_token_embd=CPU" \
         -ngl 99 --n-cpu-moe 99 \
         --no-mmproj-offload \
-        --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 \
+        --temp 0.7 --top-p 0.9 --top-k 20 --min-p 0.0 \
         --presence-penalty 0.0 --repeat-penalty 1.0 \
+        --dry-multiplier 0.7 --dry-base 0.2 \
         --spec-type draft-mtp --spec-draft-n-max 2 \
         -ub 512 -b 2048 -np 1 -c 524288 -n 32768 \
         -fa on -ctk q4_0 -ctv q4_0 \
