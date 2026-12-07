@@ -134,49 +134,67 @@ Here is a quick reference list of the most useful parameters specifically for `l
 
 
 
-## Ternary-Bonsai-2.5-27B:Q2_0 (ctx - 256k & Vision)
+## Ternary-Bonsai-2.5-27B:Q2_0 (ctx - 32k & Vision)
 
 ```bash
-llama-server -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0 \
-  --alias terbonsai2.5-27b-256k \
-  -np 1 -ngl 99 -c 262144 -n 16384 \
-  -ub 256 -b 1024 \
-  -fa on -ctk q4_0 -ctv q4_0 --min-p 0 --jinja
+ llama-server \
+  -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0-mtp \
+  -alias bonsai-27b-32k \
+  -ngl 99 -fa on -c 32768 -np 1 --jinja \
+  --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 \
+  --repeat-penalty 1.0 -t 16 \
+  --host 127.0.0.1 --port 9931
 ```
 
-## Qwen3.5-9B-GGUF:UD-Q6_K_XL (ctx - 256k & Vision)
+## Ternary-Bonsai-2.5-27B:Q2_0 (ctx - 64k & Vision)
+
 ```bash
-llama-server -hf unsloth/Qwen3.5-9B-GGUF:UD-Q6_K_XL \
-  --alias qwen3.5-9b-256k \
-  -np 1 -ngl 99 -c 262144 -n 32768 \
-  -ub 512 -b 2048 \
-  -fa on -ctk q8_0 -ctv q8_0 \
-  --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.0 \
-  --jinja
+ llama-server \
+  -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0-mtp \
+  --alias bonsai-27b-64k \
+  -ngl 99 -fa on -c 65536 -np 1 --jinja \
+  -ctk q8_0 -ctv q8_0 \
+  --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 \
+  --repeat-penalty 1.0 -t 16 \
+  --host 127.0.0.1 --port 9931
+```
+
+## Ternary-Bonsai-2.5-27B:Q2_0 (ctx - 128k Coding Agent & Vision)
+
+```bash
+llama-server \
+  -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0-mtp \
+  --alias bonsai-27b-128k \
+  -ngl 99 -fa on -c 131072 -np 1 --jinja \
+  -ctk q8_0 -ctv q8_0 \
+  -b 2048 -ub 512 \
+  --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 \
+  --repeat-penalty 1.0 -t 16 \
+  --host 127.0.0.1 --port 9931
 ```
 
 
-## Qwen4-35B-A3B-GGUF (MoE Coding Agent & Visione Offload)
+## Qwen3.5-9B-GGUF:UD-Q6_K_XL (ctx - 128k Assistant & Vision)
 
-### ctx - 256k
 ```bash
-llama-server -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M \
-  --alias qwen4-35b-256k \
-  --load-mode mmap --lazy-mode on \
-  -ot "per_layer_token_embd=CPU" \
-  -ngl 99 --n-cpu-moe 34 \
-  --no-mmproj-offload \
-  --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 \
-  --presence-penalty 0.0 --repeat-penalty 1.0 \
-  --spec-draft-n-max 2 \
-  -ub 256 -b 1024 -np 1 -c 262144 -n 32768 \
-  -fa on -ctk q4_0 -ctv q4_0 \
-  --jinja
+ llama-server \
+  -hf unsloth/Qwen3.5-9B-GGUF:UD-Q6_K_XL \
+  --alias qwen3.5-9b-128k \
+  -ngl 99 -fa on -c 131072 -np 1 --jinja \
+  -ctk q8_0 -ctv q8_0 \
+  --image-min-tokens 1024 \
+  -b 2048 -ub 512 \
+  --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 \
+  --presence-penalty 1.5 --repeat-penalty 1.0 -t 16 \
+  --host 127.0.0.1 --port 9931
 ```
 
-### ctx - 512k
+
+## Qwen4-35B-A3B-GGUF (ctx - 512k MoE Coding Agent & Visione Offload)
+
 ```bash
-llama-server -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q2_K_XL \
+llama-server \
+  -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL \
   --alias qwen4-35b-512k \
   --load-mode mmap --lazy-mode on \
   -ot "per_layer_token_embd=CPU" \
@@ -184,8 +202,9 @@ llama-server -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q2_K_XL \
   --no-mmproj-offload \
   --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 \
   --presence-penalty 0.0 --repeat-penalty 1.0 \
-  --spec-draft-n-max 2 \
-  -ub 128 -b 512 -np 1 -c 524288 -n 32768 \
+  --spec-type draft-mtp --spec-draft-n-max 2 \
+  -ub 512 -b 2048 -np 1 -c 524288 -n 32768 \
   -fa on -ctk q4_0 -ctv q4_0 \
-  --jinja
+  --jinja \
+  --host 127.0.0.1 --port 9931
 ```
