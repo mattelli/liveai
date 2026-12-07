@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import stat
 import tempfile
 from pathlib import Path
 
@@ -249,14 +250,34 @@ def search_pattern_in_files(
     return result
 
 
+def _brief(s: str, n: int = 80) -> str:
+    """Shorten *s* for tool-result messages (keeps results compact)."""
+    return s if len(s) <= n else s[:n] + f"… ({len(s)} chars)"
+
+
+def _is_uniform_eol(text: str) -> bool:
+    """True when *text* uses a single line-ending style (all LF or all CRLF)."""
+    crlf = text.count("\r\n")
+    lf = text.count("\n")
+    return crlf == 0 or lf == crlf
+
+
 @dump_func_call
-def replace_string_in_file(path: str, old_string: str, new_string: str) -> str:
+def replace_string_in_file(path: str, old_string: str, new_string: str,
+                           expected_replacements: int = 0) -> str:
     """
     Replace all literal occurrences of old_string in a file with new_string and count replacements.
     Line endings are matched tolerantly: if the literal old_string is not
-    found, the search is retried with normalized (\n) line endings, so an
-    agent that passes \n-based strings still patches a CRLF file (and vice
-    versa).  The file's dominant line ending is preserved.
+    found, the search is retried with normalized (\\n) line endings, so an
+    agent that passes \\n-based strings still patches a CRLF file (and vice
+    versa).  The file's dominant line ending is preserved.  On files with
+    mixed line endings the tolerant retry is skipped (normalizing would
+    rewrite unrelated lines); use the exact line endings instead.
+    ``expected_replacements`` (0 = no check) aborts without writing when
+    the number of matches differs, protecting against non-unique matches.
+    The original file's permission bits and timestamps are preserved; the
+    write itself is atomic (temp file + os.replace, which also works on
+    Windows and overwrites the destination there).
     """
     _file_path = Path(path).resolve()
     if _file_path.is_dir():
@@ -264,13 +285,21 @@ def replace_string_in_file(path: str, old_string: str, new_string: str) -> str:
     if not old_string:
         return "Error: 'old_string' must not be empty."
     try:
+        try:
+            before = _file_path.stat()
+        except FileNotFoundError:
+            return f"Error: File '{_file_path}' not found."
         with open(_file_path, 'r', encoding='utf-8', newline='') as file:
             content = file.read()
         count = content.count(old_string)
         if count == 0:
             # Tolerant retry: the caller may have used \n on a CRLF file
-            # (or \r\n on an LF file).  Normalize both sides, replace,
-            # then re-apply the file's dominant line ending.
+            # (or \r\n on an LF file).  Only safe on uniform-EOL files:
+            # normalizing a mixed-EOL file would rewrite every line.
+            if not _is_uniform_eol(content):
+                return (f"'{old_string}' not found in '{_file_path}' and the "
+                        "file has mixed line endings (tolerant matching "
+                        "skipped): use the exact line endings.")
             eol = _dominant_eol(content)
             content_norm = content.replace("\r\n", "\n")
             old_norm = old_string.replace("\r\n", "\n")
@@ -284,6 +313,17 @@ def replace_string_in_file(path: str, old_string: str, new_string: str) -> str:
                 content = content.replace("\n", eol)
         else:
             content = content.replace(old_string, new_string)
+        if expected_replacements and count != expected_replacements:
+            return (f"Error: found {count} occurrence(s) of "
+                    f"'{_brief(old_string)}', expected "
+                    f"{expected_replacements}; nothing replaced.")
+        # Guard against concurrent modification between read and write
+        # (best effort: TOCTOU window remains but is very small).
+        after = _file_path.stat()
+        if (after.st_mtime_ns != before.st_mtime_ns
+                or after.st_size != before.st_size):
+            return (f"Error: '{_file_path}' changed on disk while being "
+                    "patched; nothing replaced. Retry.")
         # Atomic write: never leave a truncated file behind on crash.
         fd, tmp_name = tempfile.mkstemp(
             dir=str(_file_path.parent), prefix=_file_path.name + ".",
@@ -291,6 +331,14 @@ def replace_string_in_file(path: str, old_string: str, new_string: str) -> str:
         try:
             with os.fdopen(fd, 'w', encoding='utf-8', newline='') as tmp:
                 tmp.write(content)
+            # Preserve the original permission bits (mkstemp creates 060)
+            # and timestamps.  os.chmod is best-effort: on Windows it only
+            # honors the read-only flag and ACLs are not preserved.
+            try:
+                os.chmod(tmp_name, stat.S_IMODE(before.st_mode))
+                os.utime(tmp_name, ns=(before.st_atime_ns, before.st_mtime_ns))
+            except OSError:
+                pass
             os.replace(tmp_name, _file_path)
         except Exception:
             try:
@@ -298,8 +346,14 @@ def replace_string_in_file(path: str, old_string: str, new_string: str) -> str:
             except OSError:
                 pass
             raise
-        return f"'{count}' occurrences of '{old_string}' have been replaced by '{new_string}'"
+        return (f"'{count}' occurrences of '{_brief(old_string)}' have been "
+                f"replaced by '{_brief(new_string)}'")
+    except UnicodeDecodeError:
+        return f"Error: File '{_file_path}' is not valid UTF-8; refusing to patch."
     except FileNotFoundError:
         return f"Error: File '{_file_path}' not found."
+    except PermissionError as e:
+        return (f"Error: Permission denied writing '{_file_path}' (file may "
+                f"be open in another program): {e}")
     except Exception as e:
         return f"Error: {e}"

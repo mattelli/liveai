@@ -1,4 +1,6 @@
+import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -395,6 +397,65 @@ def test_replace_string_not_found_still_reports(tmp_path):
     out = tools.replace_string_in_file(str(target), "nope\n", "x\n")
     assert "not found" in out and "nothing replaced" in out
     assert target.read_bytes() == b"hello\r\nworld\r\n"
+
+
+def test_replace_string_mixed_eol_skips_tolerant_retry(tmp_path):
+    """Mixed-EOL files are not rewritten; tolerant matching is refused."""
+    target = tmp_path / "a.txt"
+    target.write_bytes(b"a\r\nb\r\nc\n")  # mixed CRLF/LF
+    out = tools.replace_string_in_file(str(target), "b\n", "B\n")
+    assert "not found" in out and "mixed line endings" in out
+    # File is untouched, including its mixed line endings.
+    assert target.read_bytes() == b"a\r\nb\r\nc\n"
+
+
+def test_replace_string_expected_replacements_abort(tmp_path):
+    """expected_replacements mismatch aborts without writing."""
+    target = tmp_path / "a.txt"
+    target.write_text("a.b a.b aXb", encoding="utf-8")
+    out = tools.replace_string_in_file(str(target), "a.b", "Z",
+                                       expected_replacements=5)
+    assert "Error" in out and "expected 5" in out
+    assert target.read_text(encoding="utf-8") == "a.b a.b aXb"
+
+
+def test_replace_string_expected_replacements_ok(tmp_path):
+    """expected_replacements matching the count proceeds."""
+    target = tmp_path / "a.txt"
+    target.write_text("a.b a.b", encoding="utf-8")
+    out = tools.replace_string_in_file(str(target), "a.b", "Z",
+                                       expected_replacements=2)
+    assert "2" in out
+    assert target.read_text(encoding="utf-8") == "Z Z"
+
+
+def test_replace_string_preserves_permissions(tmp_path):
+    """Permission bits of the original file survive the atomic rewrite."""
+    target = tmp_path / "a.txt"
+    target.write_text("hello", encoding="utf-8")
+    os.chmod(target, 0o751)
+    out = tools.replace_string_in_file(str(target), "hello", "world")
+    assert "1" in out
+    assert target.read_text(encoding="utf-8") == "world"
+    assert stat.S_IMODE(os.stat(target).st_mode) == 0o751
+
+
+def test_replace_string_long_strings_briefed(tmp_path):
+    """Very long old/new strings are truncated in the result message."""
+    target = tmp_path / "a.txt"
+    target.write_text("x", encoding="utf-8")
+    long_str = "y" * 100
+    out = tools.replace_string_in_file(str(target), "x", long_str)
+    assert "(100 chars)" in out
+    assert target.read_text(encoding="utf-8") == long_str
+
+
+def test_replace_string_non_utf8_refused(tmp_path):
+    """A non-UTF-8 file is not patched and reports a clear error."""
+    target = tmp_path / "a.txt"
+    target.write_bytes(b"\xff\xfe\x0bad")
+    out = tools.replace_string_in_file(str(target), "bad", "x")
+    assert "not valid UTF-8" in out
 
 
 # ------------------------------------------------------------------ T4 run_command
