@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# llama-cpp-run — launch llama-server models one at a time.
+# Usage:
+#   llama-cpp-run              list available models
+#   llama-cpp-run <alias>      run the model with the given alias
+#   llama-cpp-run -h | --help  show this help
+#
+# RAM - 32 GB
+# VRAM - 16 GB
+set -euo pipefail
+
+HOST="127.0.0.1"
+PORT="9931"
+
+# Available models: alias -> description
+ALIASES=(
+    "bonsai-27b-64k"
+    "qwen3.5-9b-128k"
+    "qwen4-35b-512k"
+)
+
+DESCRIPTIONS=(
+    "Ternary-Bonsai-2.5-27B Q2_0 (ctx 64k, Assistant & Vision)"
+    "Qwen3.5-9B-GGUF UD-Q6_K_XL (ctx 128k, Assistant & Vision)"
+    "Qwen4-35B-A3B-GGUF UD-Q3_K_XL (ctx 512k, MoE Coding Agent & Vision Offload)"
+)
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") [OPTION] [ALIAS]
+
+Launch a llama.cpp model server (llama-server) one at a time.
+
+Options:
+  -h, --help      Show this help message
+  (no argument)   List all available models
+
+Arguments:
+  ALIAS           Model alias to run (see list below)
+
+Available models:
+EOF
+    for i in "${!ALIASES[@]}"; do
+        printf '  %-18s %s\n' "${ALIASES[$i]}" "${DESCRIPTIONS[$i]}"
+    done
+    cat <<EOF
+
+Examples:
+  $(basename "$0")                    # list available models
+  $(basename "$0") bonsai-27b-64k     # run the Bonsai 27B model
+
+The server listens on ${HOST}:${PORT} and runs in the foreground
+(stop with Ctrl-C). Only one instance can run at a time.
+EOF
+}
+
+list_models() {
+    echo "Available models:"
+    echo
+    printf '  %-18s %s\n' "ALIAS" "DESCRIPTION"
+    printf '  %-18s %s\n' "-----" "-----------"
+    for i in "${!ALIASES[@]}"; do
+        printf '  %-18s %s\n' "${ALIASES[$i]}" "${DESCRIPTIONS[$i]}"
+    done
+    echo
+    echo "Run a model with: $(basename "$0") <alias>"
+}
+
+check_instance() {
+    # Refuse to start if another llama-server is already running
+    if pgrep -x llama-server >/dev/null 2>&1; then
+        echo "Error: a llama-server instance is already running:" >&2
+        pgrep -ax llama-server >&2 || true
+        echo "Stop it first (e.g. 'pkill -x llama-server') before launching another model." >&2
+        exit 1
+    fi
+}
+
+run_bonsai_27b_64k() {
+    llama-server \
+        -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0-mtp \
+        --alias bonsai-27b-64k \
+        -ngl 99 -fa on -c 65536 -np 1 --jinja \
+        -ctk q8_0 -ctv q8_0 \
+        --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 \
+        --repeat-penalty 1.0 -t 16 \
+        --host "$HOST" --port "$PORT"
+}
+
+run_qwen3_5_9b_128k() {
+    llama-server \
+        -hf unsloth/Qwen3.5-9B-GGUF:UD-Q6_K_XL \
+        --alias qwen3.5-9b-128k \
+        -ngl 99 -fa on -c 131072 -np 1 --jinja \
+        -ctk q8_0 -ctv q8_0 \
+        --image-min-tokens 1024 \
+        -b 2048 -ub 512 \
+        --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 \
+        --presence-penalty 1.5 --repeat-penalty 1.0 -t 16 \
+        --host "$HOST" --port "$PORT"
+}
+
+run_qwen4_35b_512k() {
+    llama-server \
+        -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL \
+        --alias qwen4-35b-512k \
+        --load-mode mmap --lazy-mode on \
+        -ot "per_layer_token_embd=CPU" \
+        -ngl 99 --n-cpu-moe 99 \
+        --no-mmproj-offload \
+        --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 \
+        --presence-penalty 0.0 --repeat-penalty 1.0 \
+        --spec-type draft-mtp --spec-draft-n-max 2 \
+        -ub 512 -b 2048 -np 1 -c 524288 -n 32768 \
+        -fa on -ctk q4_0 -ctv q4_0 \
+        --jinja \
+        --host "$HOST" --port "$PORT"
+}
+
+main() {
+    case "${1:-}" in
+        -h|--help)
+            usage
+            ;;
+        "")
+            list_models
+            ;;
+        *)
+            local alias="$1"
+            case "$alias" in
+                bonsai-27b-64k)
+                    check_instance
+                    run_bonsai_27b_64k
+                    ;;
+                qwen3.5-9b-128k)
+                    check_instance
+                    run_qwen3_5_9b_128k
+                    ;;
+                qwen4-35b-512k)
+                    check_instance
+                    run_qwen4_35b_512k
+                    ;;
+                *)
+                    echo "Error: unknown model alias '$alias'." >&2
+                    echo >&2
+                    list_models >&2
+                    exit 1
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+main "$@"
