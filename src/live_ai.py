@@ -2257,6 +2257,21 @@ class Agent(Brain):
         # Per-agent round limit from [agent] max_act_rounds (0/unset -> class default).
         rounds = int(getattr(getattr(config, "agent", None), "max_act_rounds", 0) or 0)
         self.MAX_ACT_ROUNDS = rounds if rounds > 0 else type(self).MAX_ACT_ROUNDS
+        # [agent] max_looping_rounds: consecutive identical rounds (same tool
+        # name+arguments, or same assistant text) tolerated before warning the
+        # model and steering it to stop looping and report task status
+        # (0/unset/invalid = no limit, the historical behavior).
+        try:
+            looping = int(getattr(getattr(config, "agent", None),
+                                  "max_looping_rounds", 0) or 0)
+        except (TypeError, ValueError):
+            looping = 0
+        self._max_looping_rounds = max(0, looping)
+        # Per-round loop-detection state: the previous round's signature and
+        # how many consecutive rounds shared it (reset every act() turn).
+        self._loop_last_signature: str | None = None
+        self._loop_repeat_count = 0
+        self._loop_steered = False
         # [brain] max_tool_result_chars: cap tool results stored in the history
         # (0/unset/invalid = uncapped, the historical behavior).
         try:

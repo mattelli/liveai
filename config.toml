@@ -33,6 +33,7 @@ auto_compaction = false            # run compact_chat (summary) instead of plain
 [agent] # agent configuration
 bootstrap_prompt = "Read AGENT.md in the CWD or in {behaviour_dir} and follow its instructions. If no AGENT.md is found, proceed by announcing 'No agent instructions found.'"
 max_act_rounds = 100       # max tool-loop rounds per agent turn (default 100)
+max_looping_rounds = 3     # consecutive identical rounds (same tool+args or same assistant text) before warning the model and steering it to stop looping and report task status (0/unset = no limit)
 tool_doc_chars = 200       # cap tool descriptions in the JSON schemas sent with every request (0 = full docstrings)
 # tool_groups = "model, memory, files, web, system"  # keep only these tool topics (default "all")
 monitor = "log"                                  # scheduled-task monitoring flags: "calls" (labeled [CALL] blocks), "log" (JSONL event log), comma-separated; empty = quiet
