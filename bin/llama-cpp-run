@@ -14,15 +14,15 @@ PORT="9931"
 
 # Available models: alias -> description
 ALIASES=(
-    "bonsai-27b-64k"
-    "qwen3.5-9b-128k"
-    "qwen4-35b-512k"
+    "bonsai-27b"
+    "qwen3.5-9b"
+    "qwen4-35b"
 )
 
 DESCRIPTIONS=(
     "Ternary-Bonsai-2.5-27B Q2_0 (ctx 64k, Assistant & Vision)"
     "Qwen3.5-9B-GGUF UD-Q6_K_XL (ctx 128k, Assistant & Vision)"
-    "Qwen4-35B-A3B-GGUF UD-Q3_K_XL (ctx 512k, MoE Coding Agent & Vision Offload)"
+    "Qwen4-35B-A3B-GGUF UD-Q3_K_XL (ctx 128k, MoE Coding Agent & Vision Offload)"
 )
 
 usage() {
@@ -76,7 +76,7 @@ check_instance() {
     fi
 }
 
-run_bonsai_27b_64k() {
+run_bonsai_27b() {
     llama-server \
         -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0-mtp \
         --alias bonsai-27b-64k \
@@ -87,7 +87,7 @@ run_bonsai_27b_64k() {
         --host "$HOST" --port "$PORT"
 }
 
-run_qwen3_5_9b_128k() {
+run_qwen3_5_9b() {
     llama-server \
         -hf unsloth/Qwen3.5-9B-GGUF:UD-Q6_K_XL \
         --alias qwen3.5-9b-128k \
@@ -100,10 +100,10 @@ run_qwen3_5_9b_128k() {
         --host "$HOST" --port "$PORT"
 }
 
-run_qwen4_35b_512k() {
+run_qwen4_35b() {
     llama-server \
         -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL \
-        --alias qwen4-35b-512k \
+        --alias qwen4-35b-128k \
         --load-mode mmap --lazy-mode on \
         -ot "per_layer_token_embd=CPU" \
         -ngl 99 --n-cpu-moe 99 \
@@ -112,7 +112,7 @@ run_qwen4_35b_512k() {
         --presence-penalty 0.0 --repeat-penalty 1.0 \
         --dry-multiplier 0.7 --dry-base 0.2 \
         --spec-type draft-mtp --spec-draft-n-max 2 \
-        -ub 512 -b 2048 -np 1 -c 524288 -n 32768 \
+        -ub 512 -b 2048 -np 1 -c 131072 -n 32768 \
         -fa on -ctk q4_0 -ctv q4_0 \
         --jinja \
         --host "$HOST" --port "$PORT"
@@ -129,17 +129,17 @@ main() {
         *)
             local alias="$1"
             case "$alias" in
-                bonsai-27b-64k)
+                bonsai-27b)
                     check_instance
-                    run_bonsai_27b_64k
+                    run_bonsai_27b
                     ;;
-                qwen3.5-9b-128k)
+                qwen3.5-9b)
                     check_instance
-                    run_qwen3_5_9b_128k
+                    run_qwen3_5_9b
                     ;;
-                qwen4-35b-512k)
+                qwen4-35b)
                     check_instance
-                    run_qwen4_35b_512k
+                    run_qwen4_35b
                     ;;
                 *)
                     echo "Error: unknown model alias '$alias'." >&2
