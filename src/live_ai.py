@@ -48,12 +48,24 @@ _PROMPTS = {
     "pruned_marker": "\n[history pruned: {dropped} messages dropped]",
     # Placeholder when a generation is cancelled before any text was produced
     "cancelled_placeholder": "(generation cancelled by user)",
+    # Injected as a user message when the agent repeats the same round
+    # ([agent] max_looping_rounds): steers the model to stop looping and
+    # report the task status instead of retrying the same action.
+    "loop_steering": (
+        "You appear to be repeating the same action without making progress. "
+        "Stop looping now: do NOT repeat the previous tool call or answer. "
+        "Instead, report the current status of the task — what has been done "
+        "so far, what is blocking you, and what still remains to be done."
+    ),
 }
 
 # Padded into the history when a generation is cancelled before any text was
 # produced: an empty assistant turn would be dropped by the model's prompt
 # template and break user/assistant role alternation on the next request.
 CANCELLED_PLACEHOLDER = _PROMPTS["cancelled_placeholder"]
+
+# User message injected to break a detected loop (see Agent._detect_loop).
+LOOP_STEERING_PROMPT = _PROMPTS["loop_steering"]
 
 # Tools that rewrite the live message list in place (src.tools.memory): a round
 # carrying one of them is executed sequentially, never in the tool pool (see
@@ -2825,6 +2837,75 @@ class Agent(Brain):
             self.logger.error("Forced final answer failed: %s", exc)
             return ""
 
+    @staticmethod
+    def _round_signature(text: str, tool_calls: list[dict]) -> tuple[str, str]:
+        """Signatures of one ``act()`` round for loop detection.
+
+        Returns ``(tool_sig, text_sig)``: ``tool_sig`` encodes the requested
+        tool calls (name + arguments, in order) and is empty for a tool-free
+        round; ``text_sig`` encodes the assistant text and is empty when the
+        round produced no text. Two rounds are "the same" when either
+        signature matches the previous round's (see ``_detect_loop``).
+        """
+        tool_sig = ""
+        if tool_calls:
+            tool_sig = json.dumps(
+                [[call.get("name", ""), call.get("arguments") or "{}"]
+                 for call in tool_calls],
+                sort_keys=True, ensure_ascii=False)
+        text_sig = (text or "").strip()
+        return tool_sig, text_sig
+
+    def _detect_loop(self, text: str, tool_calls: list[dict]) -> bool:
+        """Track round repetition; report True when the loop threshold is hit.
+
+        A round repeats the previous one when it requests the same tool calls
+        (name + arguments) or produces the same non-empty assistant text. Each
+        consecutive repeat increments ``_loop_repeat_count``; any different
+        round resets it. When the count reaches ``[agent] max_looping_rounds``
+        the loop is reported once per turn (``_loop_steered`` guards against
+        re-reporting) and ``True`` is returned so the caller can steer the
+        model. A limit of 0/unset disables detection entirely.
+        """
+        limit = getattr(self, "_max_looping_rounds", 0)
+        if not limit:
+            return False
+        tool_sig, text_sig = self._round_signature(text, tool_calls)
+        prev_tool, prev_text = getattr(
+            self, "_loop_last_signature", None) or ("", "")
+        same_tools = bool(tool_sig) and tool_sig == prev_tool
+        same_text = bool(text_sig) and text_sig == prev_text
+        if same_tools or same_text:
+            self._loop_repeat_count = getattr(self, "_loop_repeat_count", 0) + 1
+        else:
+            self._loop_repeat_count = 1
+            self._loop_steered = False
+        self._loop_last_signature = (tool_sig, text_sig)
+        if self._loop_repeat_count >= limit and not self._loop_steered:
+            self._loop_steered = True
+            return True
+        return False
+
+    def _steer_out_of_loop(self, round_index: int) -> None:
+        """Warn the user and inject a steering message to stop the loop.
+
+        Emits a console warning (unless quiet) and a monitor event, then
+        appends a user message asking the model to stop repeating the action
+        and report the task status (see ``LOOP_STEERING_PROMPT``).
+        """
+        repeats = getattr(self, "_loop_repeat_count", 0)
+        self.logger.warning(
+            "Loop detected at round %s: %s identical rounds; steering the model.",
+            round_index, repeats)
+        if not getattr(self, "quiet", False):
+            cprint(f"⚠️  loop detected ({repeats} identical rounds) — "
+                   "asking the model to stop and report task status", "yellow")
+        monitor = get_monitor()
+        if monitor is not None and _current_agent_name():
+            monitor.record(_current_agent_name(), "loop_detected",
+                           round=round_index, repeats=repeats)
+        self._messages.append({"role": "user", "content": LOOP_STEERING_PROMPT})
+
     def _record_step(self, round_index: int, tool_calls: list[dict],
                      results: list[str], durations_ms: list[float],
                      cancelled: bool = False) -> None:
@@ -2940,6 +3021,10 @@ class Agent(Brain):
         self._turn_usage = [0, 0]  # [prompt_tokens, completion_tokens]
         self._turn_tool_calls = 0
         self._turn_final_text = ""  # reset here: a cancel may skip the tail
+        # Fresh loop-detection state per turn ([agent] max_looping_rounds).
+        self._loop_last_signature = None
+        self._loop_repeat_count = 0
+        self._loop_steered = False
         self._stream.start_spinner("thinking")
         try:
             for round_index in range(self.MAX_ACT_ROUNDS):
@@ -2969,6 +3054,10 @@ class Agent(Brain):
                     self._run_tool_calls(tool_calls,
                                           round_index=round_index)
                     self._handle_round_end(round_index)
+                    # Loop detection after the round is recorded: warn and
+                    # steer the model to stop repeating and report status.
+                    if self._detect_loop(text, tool_calls):
+                        self._steer_out_of_loop(round_index)
                     continue
                 self._record_step(round_index, [], [], [],
                                   cancelled=self._cancel_requested)
