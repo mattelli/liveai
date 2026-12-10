@@ -1079,6 +1079,7 @@ unset) keep that cost bounded:
 
 [agent]
 # tool_doc_chars = 300                # cap tool descriptions in the JSON schemas (0 = full docstrings)
+# max_looping_rounds = 3              # consecutive identical rounds before warning + steering the model (0/unset = no limit)
 # tool_groups = "model, memory, scheduling, files, web, documents, images, audio, system, mcp"  # keep only these tool topics (default "all")
 ```
 
@@ -1095,6 +1096,14 @@ unset) keep that cost bounded:
   The `audio` topic groups the speech tools (`allow_speech`, `transcribe_audio`)
   and is listed just before the `other` catch-all (which holds any ungrouped
   tool, e.g. MCP-injected ones).
+- `max_looping_rounds` — guards against a model that gets stuck repeating
+  itself. When `max_looping_rounds` consecutive `act()` rounds request the
+  same tool calls (name + arguments) or produce the same assistant text, the
+  agent prints a `⚠️ loop detected` warning, records a `loop_detected` monitor
+  event and injects a steering message asking the model to stop looping and
+  report the current task status (what was done, what is blocking, what
+  remains). Detection is per turn and reported once per streak; `0`/unset
+  disables it (the historical behavior).
 - `context_trim_ratio` / `context_keep_messages` — at the start of each turn,
   when usage passes the ratio, the oldest *complete* tool rounds are dropped
   (never split: no orphan tool results) until usage is back under the ratio;
