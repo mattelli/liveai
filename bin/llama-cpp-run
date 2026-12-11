@@ -22,7 +22,7 @@ ALIASES=(
 DESCRIPTIONS=(
     "Ternary-Bonsai-2.5-27B Q2_0 (ctx 64k, Assistant & Vision)"
     "Qwen3.5-9B-GGUF UD-Q6_K_XL (ctx 128k, Assistant & Vision)"
-    "Qwen4-35B-A3B-GGUF UD-Q6_K (ctx 128k, MoE Coding Agent & Vision Offload)"
+    "Qwen4-35B-A3B-GGUF UD-Q6_K_M (ctx 128k, MoE Coding Agent & Vision Offload)"
 )
 
 usage() {
@@ -102,19 +102,14 @@ run_qwen3_5_9b() {
 
 run_qwen4_35b() {
     llama-server \
-        -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K\
+        -hf AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF:Q4_K_M \
         --alias qwen4-35b \
-        --load-mode mmap --lazy-mode on \
-        -ot "per_layer_token_embd=CPU" \
-        -ngl 99 --n-cpu-moe 99 \
-        --no-mmproj-offload \
-        --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 \
-        --presence-penalty 1.5 --repeat-penalty 1.05 --repeat-last-n 1024 \
-        --dry-multiplier 0.7 --dry-base 2 \
-        --spec-type draft-mtp --spec-draft-n-max 2 \
-        -ub 512 -b 2048 -np 1 -c 131072 -n 32768 \
-        -fa on -ctk q8_0 -ctv q8_0 \
-        --jinja \
+        -ngl 9 -fa on -c 131072 -np 1 --jinja \
+        -ub 8192 \
+        -ctk q4_0 -ctv q4_0 \
+        -b 4096 \
+        --temp 0.7 --top-p 0.9 --top-k 40 --min-p 0.05 \
+        --repeat-penalty 1.1 --presence-penalty 0.6 -t 8 \
         --host "$HOST" --port "$PORT"
 }
 
