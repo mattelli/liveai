@@ -107,7 +107,7 @@ with the `openai` client. See `config.toml` `[brain]` for the models JSON file
 (`models_file`) holding each model's `base_url` and `api_key_env`; the API
 keys themselves live in the environment or a `.env` file (see
 `.env.example`), never in config.toml. The first entry of the models file
-boots the session.
+boots the session, unless `--model <name>` selects another one at startup.
 
 Several models can be prepared in a JSON file and switched at runtime with the
 `/model` command - see [Model switching (`/model`)](#model-switching-model)
@@ -344,8 +344,21 @@ models_file = "models.json"
 The **first entry of the file boots the session**: at startup the assistant
 connects to that entry's model/endpoint/key, so `[brain]` needs no duplicate
 `model`/`base_url`/`api_key_env` (those keys are only used by the legacy
-models-file-less setup). To change the startup model, reorder the entries in
-the JSON file.
+models-file-less setup). To change the startup model without reordering the
+entries, pass it on the command line with `--model <name>`:
+
+```bash
+python main.py --chat                 # first entry boots (unchanged default)
+python main.py --chat --model glm-flash   # boot this models-file entry instead
+python main.py --model                # list the available models and exit
+```
+
+Bare `--model` (no value) prints every entry of `[brain] models_file` — name,
+model id and endpoint — like `/model` does inside a session. `--model <name>`
+selects that entry as the startup model (matching is case-insensitive); an
+unknown name fails fast with an error plus the full listing before any
+connection is built. The runtime `/model` command can still switch models
+afterwards, exactly as when the first entry booted.
 
 ```json
 {
