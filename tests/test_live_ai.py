@@ -1177,6 +1177,41 @@ def test_resolve_context_window_ignores_loaded_allocation(monkeypatch):
     assert brain._context_window_source == "default"
 
 
+def test_resolve_context_window_from_llamacpp_n_ctx(monkeypatch):
+    """llama.cpp reports the active window as ``n_ctx`` (no "context" word)."""
+    brain = _bare_info_brain()
+    monkeypatch.setattr(
+        brain, "_fetch_model_metadata",
+        lambda use_raw_fallback=True: {"n_ctx": 65536, "n_ctx_train": 262144})
+    assert brain._resolve_context_window(
+        SimpleNamespace(brain=SimpleNamespace())) == 65536
+    assert brain._context_window_source == "server"
+
+
+def test_fetch_model_metadata_flattens_nested_meta_block(monkeypatch):
+    """llama.cpp nests the context lengths under a ``meta`` dict; the scalar
+    leaves must survive flattening (regression: the whole block was dropped)."""
+    def retrieve(model):
+        return SimpleNamespace(model_dump=lambda: {
+            "id": "test-model", "object": "model", "owned_by": "llamacpp",
+            "meta": {"n_ctx": 131072, "n_ctx_train": 262144, "n_embd": 4096},
+        })
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("no native api")
+
+    import httpx
+    monkeypatch.setattr(httpx, "post", broken)
+    monkeypatch.setattr(httpx, "get", broken)
+    brain = _bare_info_brain(
+        _client=SimpleNamespace(models=SimpleNamespace(retrieve=retrieve)))
+    meta = brain._fetch_model_metadata()
+    assert meta["n_ctx"] == 131072
+    assert meta["n_ctx_train"] == 262144
+    assert meta["n_embd"] == 4096
+    assert meta["owned_by"] == "llamacpp"
+
+
 def test_brain_max_tokens_uses_server_context_window(monkeypatch):
     """End-to-end: the max_response_tokens ratio applies to the resolved window."""
     _fake_openai(monkeypatch)

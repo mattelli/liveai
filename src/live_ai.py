@@ -1086,7 +1086,7 @@ class OpenAICore:
         meta = self._fetch_model_metadata()
         context_fields = {
             k: v for k, v in meta.items()
-            if "context" in k.lower() and isinstance(v, int)
+            if self._is_context_key(k) and isinstance(v, int)
         }
         for key in self._CONTEXT_MAX_KEYS:
             if key in context_fields:
@@ -1113,10 +1113,24 @@ class OpenAICore:
     _MODEL_RECORD_SKIP = {"id", "object", "root", "parent", "permission"}
 
     # Server metadata keys describing the model's maximum context, in the
-    # order they are preferred when several are reported.
+    # order they are preferred when several are reported. ``n_ctx`` is
+    # llama.cpp's active context size (nested under ``meta`` in its
+    # /v1/models record); ``n_ctx_train`` (the trained maximum) is left out
+    # so the server's actually-loaded window wins.
     _CONTEXT_MAX_KEYS = (
         "max_context_length", "context_length", "context_window", "max_model_len",
+        "n_ctx",
     )
+
+    @staticmethod
+    def _is_context_key(key: str) -> bool:
+        """True for metadata keys that describe a context length.
+
+        Covers the OpenAI-style names (any ``*context*`` key) plus llama.cpp's
+        ``n_ctx``/``n_ctx_train``, which do not contain the word "context".
+        """
+        lowered = key.lower()
+        return "context" in lowered or lowered in ("n_ctx", "n_ctx_train")
 
     @staticmethod
     def _model_record_fields(record) -> dict:
@@ -1185,6 +1199,17 @@ class OpenAICore:
             for key, value in self._model_record_fields(record).items():
                 if key in self._MODEL_RECORD_SKIP or value in (None, ""):
                     continue
+                if isinstance(value, dict):
+                    # Nested server blocks carry the interesting numbers:
+                    # llama.cpp nests the context lengths under "meta"
+                    # ({"n_ctx": ..., "n_ctx_train": ...}). Surface their
+                    # scalar leaves so context resolution can see them.
+                    for sub_key, sub_value in value.items():
+                        if sub_value in (None, "") or not isinstance(
+                                sub_value, (str, int, float, bool)):
+                            continue
+                        meta.setdefault(sub_key, sub_value)
+                    continue
                 if isinstance(value, (list, tuple)):
                     # Keep lists of scalars (capabilities); drop object lists
                     # (OpenAI's permission entries) - model info stays flat.
@@ -1196,7 +1221,7 @@ class OpenAICore:
                     continue  # skip nested structures
                 meta[key] = value
         if not meta.get("capabilities") or not any(
-                "context" in k.lower() for k in meta):
+                self._is_context_key(k) for k in meta):
             # Local servers report neither through the OpenAI endpoint; fill
             # the gaps from their native APIs (no-op for cloud hosts).
             for key, value in self._fetch_native_model_metadata().items():
@@ -2139,7 +2164,7 @@ class Brain(OpenAICore):
         )
         context_fields = {
             k: v for k, v in meta.items()
-            if "context" in k.lower() and isinstance(v, int)
+            if self._is_context_key(k) and isinstance(v, int)
         }
         if context_fields:
             lines.append("server_context=" + ", ".join(
