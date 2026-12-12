@@ -56,8 +56,10 @@ mkdir build
 cd ..
 cmake -B build -DGGML_CUDA=ON \
   -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.5/bin/nvcc \
+  -DCUDAToolkit_ROOT=/usr/local/cuda-13.5 \
   -DCMAKE_CUDA_ARCHITECTURES=120
 cmake --build build --config Release -j
+ldd build/bin/libggml-cuda.so.1 | grep -Ei 'cudart|cublas'   # must show .so.13 
 ```
 
 
