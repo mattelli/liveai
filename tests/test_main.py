@@ -415,3 +415,145 @@ def test_voice_missing_whisper_package_returns_error(monkeypatch, capsys):
     out = capsys.readouterr().out.lower()
     assert "faster-whisper" in out
     assert "--chat" in out
+def test_parse_args_model_defaults():
+    """No --model flag: model stays None (first models-file entry boots)."""
+    assert main_mod.parse_args([]).model is None
+
+
+def test_parse_args_bare_model_is_list_sentinel():
+    a = main_mod.parse_args(["--model"])
+    assert a.model == main_mod._LIST_MODELS
+
+
+def test_parse_args_named_model():
+    assert main_mod.parse_args(["--model", "glm-flash"]).model == "glm-flash"
+
+
+def _models_cfg(tmp_path):
+    """A config with [brain] models_file pointing at a temp models JSON."""
+    import json
+
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({
+        "alpha": {"api_key_env": "TEST_API_KEY",
+                  "base_url": "https://api.alpha/v1", "model": "m-alpha"},
+        "beta": {"api_key_env": "OTHER_API_KEY",
+                 "base_url": "https://api.beta/v1", "model": "m-beta"},
+    }), encoding="utf-8")
+    return types.SimpleNamespace(brain=types.SimpleNamespace(
+        models_file=str(path), base_url="", api_key_env=""))
+
+
+def test_print_models_list_shows_entries_and_exits_zero(tmp_path, capsys):
+    import re
+
+    config = _models_cfg(tmp_path)
+    assert main_mod._print_models_list(config) == 0
+    out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+    assert "Available models" in out
+    assert "alpha - m-alpha @ https://api.alpha/v1" in out
+    assert "beta  - m-beta @ https://api.beta/v1" in out
+
+
+def test_print_models_list_missing_file_returns_one(tmp_path, capsys):
+    """Unreadable/absent models file: error message, exit code 1."""
+    import re
+
+    config = types.SimpleNamespace(brain=types.SimpleNamespace(
+        models_file=str(tmp_path / "nope.json"), base_url="", api_key_env=""))
+    assert main_mod._print_models_list(config) == 1
+    out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+    assert "not found" in out.lower()
+
+
+def test_apply_boot_model_sets_boot_model(tmp_path):
+    config = _models_cfg(tmp_path)
+    config._cli_model = "beta"
+    assert main_mod._apply_boot_model(config) == 0
+    assert config.brain.boot_model == "beta"
+
+
+def test_apply_boot_model_is_case_insensitive(tmp_path):
+    """The resolved boot_model keeps the file's exact spelling."""
+    config = _models_cfg(tmp_path)
+    config._cli_model = "ALPHA"
+    assert main_mod._apply_boot_model(config) == 0
+    assert config.brain.boot_model == "alpha"
+
+
+def test_apply_boot_model_unknown_lists_available_and_fails(tmp_path, capsys):
+    import re
+
+    config = _models_cfg(tmp_path)
+    config._cli_model = "nope"
+    assert main_mod._apply_boot_model(config) == 1
+    out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+    assert "Unknown model 'nope'" in out
+    assert "alpha - m-alpha @ https://api.alpha/v1" in out
+
+
+def test_apply_boot_model_missing_file_returns_one(tmp_path, capsys):
+    config = types.SimpleNamespace(brain=types.SimpleNamespace(
+        models_file=str(tmp_path / "nope.json"), base_url="", api_key_env=""))
+    config._cli_model = "alpha"
+    assert main_mod._apply_boot_model(config) == 1
+
+
+def test_main_bare_model_lists_and_exits_without_session(monkeypatch, tmp_path, capsys):
+    """Bare --model prints the listing and returns 0 without building a session."""
+    import re
+
+    called = {"session": False}
+
+    class Boom:
+        def __init__(self, *a, **k):
+            called["session"] = True
+
+    monkeypatch.setattr(session_mod, "ConversationSession", Boom)
+    monkeypatch.setattr(live_ai_mod, "Agent", Boom)
+    config = _models_cfg(tmp_path)
+    # ensure_data_dirs/configure_* read several [cwd]/[ui] blocks: stub them.
+    for mod_name in ("src.common",):
+        import src.common as common_mod
+        monkeypatch.setattr(common_mod, "ensure_data_dirs", lambda c: None)
+        monkeypatch.setattr(common_mod, "configure_paths", lambda c: None)
+        monkeypatch.setattr(common_mod, "configure_ui", lambda c: None)
+    import src.tools as tools_pkg
+    monkeypatch.setattr(tools_pkg, "configure", lambda c: None)
+    import src.live_ai as la
+    monkeypatch.setattr(la, "configure_notify", lambda c: None)
+    monkeypatch.setattr(main_mod, "load_config", lambda p: config)
+
+    assert main_mod.main(["--model"]) == 0
+    assert called["session"] is False
+    out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+    assert "alpha - m-alpha" in out and "beta  - m-beta" in out
+
+
+def test_main_unknown_model_exits_one_without_session(monkeypatch, tmp_path, capsys):
+    """--model <unknown>: error + listing, exit 1, no agent/session built."""
+    import re
+
+    called = {"session": False}
+
+    class Boom:
+        def __init__(self, *a, **k):
+            called["session"] = True
+
+    monkeypatch.setattr(session_mod, "ConversationSession", Boom)
+    monkeypatch.setattr(live_ai_mod, "Agent", Boom)
+    config = _models_cfg(tmp_path)
+    import src.common as common_mod
+    monkeypatch.setattr(common_mod, "ensure_data_dirs", lambda c: None)
+    monkeypatch.setattr(common_mod, "configure_paths", lambda c: None)
+    monkeypatch.setattr(common_mod, "configure_ui", lambda c: None)
+    import src.tools as tools_pkg
+    monkeypatch.setattr(tools_pkg, "configure", lambda c: None)
+    import src.live_ai as la
+    monkeypatch.setattr(la, "configure_notify", lambda c: None)
+    monkeypatch.setattr(main_mod, "load_config", lambda p: config)
+
+    assert main_mod.main(["--model", "nope"]) == 1
+    assert called["session"] is False
+    out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+    assert "Unknown model 'nope'" in out

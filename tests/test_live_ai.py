@@ -1594,6 +1594,57 @@ def test_boot_without_models_file_requires_model_and_base_url(monkeypatch):
         live_ai_mod.Brain(_remote_config(model=""))
 
 
+def test_boot_model_selects_named_entry(monkeypatch, tmp_path):
+    """[brain] boot_model (set by --model) boots that entry, not the first."""
+    _fake_openai(monkeypatch)
+    monkeypatch.setenv("TEST_API_KEY", "key-a")
+    monkeypatch.setenv("OTHER_BOOT_KEY", "key-b")
+    path = _write_models_file(tmp_path, {
+        "first": {"api_key_env": "TEST_API_KEY",
+                  "base_url": "https://api.first/v1", "model": "first-model"},
+        "second": {"api_key_env": "OTHER_BOOT_KEY",
+                   "base_url": "https://api.second/v1", "model": "second-model"},
+    })
+
+    booted = live_ai_mod.Brain(_remote_config(
+        models_file=str(path), boot_model="second"))
+
+    assert booted._model_name == "second-model"
+    assert booted._base_url == "https://api.second/v1"
+    assert booted._client.api_key == "key-b"
+    assert booted._model_entry == "second"
+
+
+def test_boot_model_is_case_insensitive(monkeypatch, tmp_path):
+    """boot_model lookup matches the entry name regardless of case."""
+    _fake_openai(monkeypatch)
+    monkeypatch.setenv("TEST_API_KEY", "key-a")
+    path = _write_models_file(tmp_path, {"Alpha": {"model": "m-alpha"}})
+    brain = live_ai_mod.Brain(_remote_config(models_file=str(path),
+                                             boot_model="aLpHa"))
+    assert brain._model_name == "m-alpha"
+    assert brain._model_entry == "Alpha"  # file spelling kept
+
+
+def test_boot_model_empty_keeps_first_entry(monkeypatch, tmp_path):
+    """boot_model unset/empty: the first entry boots (unchanged behavior)."""
+    _fake_openai(monkeypatch)
+    monkeypatch.setenv("TEST_API_KEY", "key-a")
+    path = _write_models_file(tmp_path, {
+        "first": {"model": "m-first"}, "second": {"model": "m-second"}})
+    brain = live_ai_mod.Brain(_remote_config(models_file=str(path), boot_model=""))
+    assert brain._model_name == "m-first"
+
+
+def test_boot_model_unknown_raises_with_available(monkeypatch, tmp_path):
+    """Unknown boot_model: KeyError listing the entries; nothing is connected."""
+    _fake_openai(monkeypatch)
+    monkeypatch.setenv("TEST_API_KEY", "key-a")
+    path = _write_models_file(tmp_path, {"alpha": {"model": "m-alpha"}})
+    with pytest.raises(KeyError, match="--model.*Available: alpha"):
+        live_ai_mod.Brain(_remote_config(models_file=str(path), boot_model="nope"))
+
+
 ## Chain-of-thought visualization ([ui] show_thinking / max_thinking_tokens) ##
 
 class _ThinkingRecorder:
