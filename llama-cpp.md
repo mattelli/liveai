@@ -133,3 +133,16 @@ Here is a quick reference list of the most useful parameters specifically for `l
 | `--jinja` | Enables Jinja chat templates for multi-turn conversations and OpenAI-compatible tool/function calling. |
 | `--metrics` | Enables the Prometheus-compatible `/metrics` endpoint for throughput and token-speed monitoring. |
 | `--sleep-idle-seconds` |  automatically unloads the model and frees its VRAM, then reloads it automatically on your next request. |
+
+
+# Strata-Server
+
+[Strata](https://github.com/niko1221/strata) allows to run big AI models on any consumer hardware: 
+one-click install for Windows / Linux / Mac. Strata inference engine supports all Intel, AMD, Nvidia and Apple hardware.
+
+This engine is specifically optimized for few models, 
+e.g.: Qwen4-35B-A3B, Qwen3.8-Flash-Next, Tencent Hy4-Flash, Qwen3.6-35B-A3B, Ornith-1.5-35B-A3B and Inkling-2-Mini.
+
+Qwen4-35B-A3B appears to be much faster than the one ran by llama.cpp, VRAM consumption is almost the same.
+
+See build notes at [strata-server.md](./strata-server.md)
