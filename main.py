@@ -8,6 +8,96 @@ from src.common import cprint, load_config, prompt_input
 WORK_DIR = Path(__file__).parent.resolve()
 CONFIG_FILE = WORK_DIR / "config.toml"
 
+# Sentinel for a bare `--model` flag: list the models file instead of booting.
+_LIST_MODELS = "__list__"
+
+
+def _load_models_entries(config):
+    """``{name: entry}`` from ``[brain] models_file`` (file order kept)."""
+    import json
+
+    path = getattr(getattr(config, "brain", None), "models_file", None)
+    if not path:
+        raise ValueError("No models file configured: set [brain] models_file in config.toml")
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Models file not found: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and isinstance(data.get("models"), (list, dict)):
+        data = data["models"]
+    if isinstance(data, dict):
+        pairs = list(data.items())
+    elif isinstance(data, list):
+        pairs = []
+        for entry in data:
+            if isinstance(entry, dict):
+                pairs.append((entry.get("name"), entry))
+            else:  # bare model id: selectable under its own name
+                text = str(entry).strip()
+                pairs.append((text, {"model": text}))
+    else:
+        raise ValueError(
+            f"Models file {path} must hold a name->entry mapping or a list of entries")
+    entries: dict[str, dict] = {}
+    for name, entry in pairs:
+        if isinstance(entry, str):  # shorthand mapping value: {"alias": "model-id"}
+            entry = {"model": entry.strip()}
+        name = str(name or "").strip()
+        if name and isinstance(entry, dict) and str(entry.get("model") or "").strip():
+            entries[name] = entry
+    return entries
+
+
+def _print_models_list(config) -> int:
+    """Print the models file entries (name, model id, base_url) and exit."""
+    try:
+        entries = _load_models_entries(config)
+    except (OSError, ValueError) as exc:
+        cprint(f"❌ {exc}", "red")
+        return 1
+
+    def _base_url(name):
+        entry = entries[name]
+        base_url = str(entry.get("base_url")
+                       or getattr(config.brain, "base_url", "") or "").strip()
+        return base_url or "-"
+
+    width = max((len(n) for n in entries), default=0)
+    cprint(f"Available models ([brain] models_file):", "cyan", bold=True)
+    for name in entries:
+        entry = entries[name]
+        model_id = str(entry.get("model") or "").strip()
+        line = f"  {name.ljust(width)} - {model_id} @ {_base_url(name)}"
+        cprint(line, "cyan")
+    return 0
+
+
+def _apply_boot_model(config) -> int:
+    """Resolve ``--model`` into ``[brain] boot_model`` (0 = ok).
+
+    The CLI value is stashed on ``config._cli_model`` by :func:`main`; a
+    successful call sets ``config.brain.boot_model``, which
+    :meth:`OpenAICore._boot_connection` consumes to pick the startup entry
+    instead of the first one. Unknown names print the available models and
+    return 1 (fail fast, before any connection is built).
+    """
+    name = getattr(config, "_cli_model", None)
+    if not name:
+        return 0
+    try:
+        entries = _load_models_entries(config)
+    except (OSError, ValueError) as exc:
+        cprint(f"❌ {exc}", "red")
+        return 1
+    lookup = {key.lower(): key for key in entries}
+    match = lookup.get(str(name).strip().lower())
+    if match is None:
+        cprint(f"❌ Unknown model '{name}' in the models file. Available:", "red")
+        _print_models_list(config)
+        return 1
+    config.brain.boot_model = match
+    return 0
+
 
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Live assistant (voice or chat mode)")
@@ -18,6 +108,12 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--tools-list", action="store_true",
                         help="List all available tools and exit "
                              "([off] = disabled by [agent] tool_groups)")
+    # nargs="?" + const: bare `--model` (no value) lists the models file,
+    # `--model <name>` boots that entry instead of the first one.
+    parser.add_argument("--model", nargs="?", const=_LIST_MODELS, default=None,
+                        metavar="MODEL",
+                        help=f"Boot model by name from [brain] models_file "
+                             f"(bare --model lists available models)")
     return parser.parse_args(argv)
 
 
@@ -45,6 +141,16 @@ def main(argv=None) -> int:
     )
     if args.tools_list:
         return _print_tools_list(config)
+
+    # --model handling before any connection is built.
+    if args.model == _LIST_MODELS:  # bare `--model`: list the models file, exit
+        return _print_models_list(config)
+    if args.model is not None:  # named model: resolve it into [brain] boot_model
+        config._cli_model = args.model
+        rc = _apply_boot_model(config)
+        if rc:
+            return rc
+
     from src.session import ConversationSession
     from src.live_ai import Agent  # lazy import: keeps `import main` side-effect free
 

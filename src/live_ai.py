@@ -935,10 +935,23 @@ class OpenAICore:
         brain = self.config.brain
         if getattr(brain, "models_file", None):
             entries = self._load_model_entries()
-            display_name, entry = next(iter(entries.items()))
+            # ``--model <name>`` (main.py) stashes the requested entry name in
+            # [brain] boot_model: it boots instead of always the first entry.
+            wanted = str(getattr(brain, "boot_model", "") or "").strip()
+            if wanted:
+                lookup = {key.lower(): key for key in entries}
+                match = lookup.get(wanted.lower())
+                if match is None:
+                    raise KeyError(
+                        f"Unknown boot model '{wanted}' (from --model) in the "
+                        "models file. Available: " + ", ".join(entries))
+            else:
+                match = next(iter(entries))
+                self.logger.info("Boot model: first entry '%s' of the models file.",
+                                 match)
+            display_name = match
+            entry = entries[display_name]
             self._model_entry = display_name
-            self.logger.info("Boot model: first entry '%s' of the models file.",
-                             display_name)
             return self._entry_connection(display_name, entry)
         model = str(getattr(brain, "model", "") or "").strip()
         base_url = str(getattr(brain, "base_url", "") or "").strip()
