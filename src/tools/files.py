@@ -45,7 +45,24 @@ def read_text_file(file: str, start_line: int = 0, line_count: int = 0,
     """
     file_path = Path(file).resolve()
     if not (file_path.exists() and file_path.is_file()):
-        return f"Unable to read '{file}'"
+        # Actionable error: say *why* it failed and suggest nearby names so
+        # the caller fixes the path instead of retrying the identical call.
+        if file_path.is_dir():
+            return f"Unable to read '{file}': it is a directory, not a file."
+        hint = ""
+        parent = file_path.parent
+        try:
+            if parent.is_dir():
+                near = [p.name for p in parent.iterdir()
+                        if p.name.lower().startswith(file_path.name[:3].lower())
+                        or file_path.name.lower().startswith(p.name[:3].lower())]
+                if near:
+                    hint = f" Nearby entries in '{parent}': {', '.join(sorted(near)[:8])}."
+            else:
+                hint = f" Directory '{parent}' does not exist."
+        except OSError:
+            pass
+        return f"Unable to read '{file}': file not found.{hint}"
     truncated = False
     try:
         # Read at most max_file_bytes (0 = unlimited).  f.read(cap) is a hard
@@ -161,8 +178,20 @@ def search_in_file(pattern: str, file: str) -> str:
         return f"Error reading '{file_path}': {e}"
 
     if not found_lines:
-        return f"Did not find pattern '{pattern}' in file '{file_path}' "
-    return f"Found pattern '{pattern}' in file '{file_path}' at lines: " + ", ".join(map(str, found_lines)) + "\n"
+        # Hint a case-insensitive retry instead of a bare miss, so the
+        # caller can decide deliberately rather than looping on the same
+        # exact search.
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                ci = any(pattern.lower() in line.lower() for line in f)
+            ci_hint = (" A case-insensitive search WOULD match — check the "
+                       "capitalization.") if ci else ""
+        except Exception:
+            ci_hint = ""
+        return (f"Did not find pattern '{pattern}' in file '{file_path}'.{ci_hint} "
+                "Do not repeat the identical search; verify the pattern or "
+                "read the file instead.")
+    return f"Found pattern '{pattern}' in file '{file_path}' at lines: " + ", ".join(map(str, found_lines)) + f" ({len(found_lines)} match(es))\n"
 
 
 @dump_func_call
@@ -284,6 +313,11 @@ def replace_string_in_file(path: str, old_string: str, new_string: str,
         return f"Error: '{_file_path}' is a directory."
     if not old_string:
         return "Error: 'old_string' must not be empty."
+    if old_string == new_string:
+        # No-op guard: identical strings "succeed" but change nothing, which
+        # confuses callers into thinking an edit landed. Reject explicitly.
+        return ("Error: 'old_string' and 'new_string' are identical (no-op); "
+                "nothing to replace. Restate the actual change.")
     try:
         try:
             before = _file_path.stat()
@@ -306,8 +340,22 @@ def replace_string_in_file(path: str, old_string: str, new_string: str,
             new_norm = new_string.replace("\r\n", "\n")
             count = content_norm.count(old_norm)
             if count == 0:
-                return (f"'{old_string}' not found in '{_file_path}': "
-                        "nothing replaced.")
+                # Near-miss diagnostics: show the closest line(s) verbatim so
+                # the caller can copy exact text (unicode/whitespace mismatches
+                # are the main cause of repeated failed replacements).
+                import difflib
+                content_lines = content_norm.split("\n")
+                old_first = old_norm.split("\n")[0].strip()
+                close = difflib.get_close_matches(
+                    old_first, content_lines, n=2, cutoff=0.6)
+                near = ""
+                if close:
+                    near = (" Closest lines in the file (copy verbatim):\n"
+                            + "\n".join(f"  |{line.strip()}" for line in close))
+                return (f"'{_brief(old_string)}' not found in '{_file_path}': "
+                        f"nothing replaced.{near} "
+                        "Do not retry the identical edit; read the exact line "
+                        "first.")
             content = content_norm.replace(old_norm, new_norm)
             if eol != "\n":
                 content = content.replace("\n", eol)
@@ -346,8 +394,26 @@ def replace_string_in_file(path: str, old_string: str, new_string: str,
             except OSError:
                 pass
             raise
+        # Read-back verification: confirm the replacement actually landed on
+        # disk (catches silent write failures that would otherwise send the
+        # caller into a retry loop).
+        try:
+            with open(_file_path, "r", encoding="utf-8", newline="") as f:
+                verify = f.read()
+            # EOL-tolerant check: the tolerant LF/CRLF retry path means the
+            # written new_string may differ from the on-disk line endings.
+            v_norm = verify.replace("\r\n", "\n")
+            n_norm = new_string.replace("\r\n", "\n")
+            o_norm = old_string.replace("\r\n", "\n")
+            if n_norm not in v_norm or o_norm in v_norm:
+                return (f"Error: verification failed for '{_file_path}' — "
+                        "the replacement does not appear in the file after "
+                        "writing. Re-read the file before retrying.")
+        except Exception as exc:
+            return (f"Error: verification read failed for '{_file_path}': "
+                    f"{exc!r}")
         return (f"'{count}' occurrences of '{_brief(old_string)}' have been "
-                f"replaced by '{_brief(new_string)}'")
+                f"replaced by '{_brief(new_string)}' (verified)")
     except UnicodeDecodeError:
         return f"Error: File '{_file_path}' is not valid UTF-8; refusing to patch."
     except FileNotFoundError:
