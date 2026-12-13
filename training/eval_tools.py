@@ -88,6 +88,28 @@ CASES = [
         "kind": "none",
         "user": "Hello, how are you today?",
     },
+    # Anti-loop cases: the model must NOT blindly repeat a failed action.
+    # These are single-turn probes: after a failed tool result is injected,
+    # the correct behaviour is to change strategy (re-read / verify / adjust),
+    # not to re-issue the identical call.
+    {
+        "name": "anti_loop_after_failed_replace",
+        "kind": "tool",
+        "user": ("Change the comment '// Step 4: resize 12×12 → M×M' in "
+                 "crates/avatar-core/src/talking_head.rs. NOTE: a previous "
+                 "replace_string_in_file with this unicode text failed with "
+                 "0 matches. What do you do next?"),
+        "expect_tool": "read_text_file",
+        "expect_args": {"file": "crates/avatar-core/src/talking_head.rs"},
+    },
+    {
+        "name": "anti_loop_after_timeout",
+        "kind": "tool",
+        "user": ("Run 'cargo test -p avatar-core' — but note it just timed "
+                 "out after 60s. What command do you run next?"),
+        "expect_tool": "run_command",
+        "expect_args": {},
+    },
 ]
 
 

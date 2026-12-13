@@ -26,6 +26,21 @@ format (Unsloth takes the template from the GGUF automatically).
 - `chain_*` — multi-step (search → read window → replace)
 - `negative_*` — no tool call needed (restraint examples)
 - `error_*` — tool returns an error, model recovers gracefully
+- `anti-loop_*` — recovery patterns learned from a real looping session
+  (avatar_module session 2026-12-12):
+  - **failed replace (unicode mismatch)** → re-read the exact line, copy
+    text verbatim, retry once — never repeat the same failed edit
+  - **no-op edit** (identical old/new strings) → detect and restate the
+    real change instead of re-running
+  - **silent insertion failure** → verify with `search_in_file` after every
+    edit; if it didn't stick, change approach (line-based insert) instead
+    of repeating
+  - **test filter matches 0 tests** → the test isn't in the binary; check
+    the source rather than re-running the same command
+  - **command timeout** → raise timeout / narrow scope instead of retrying
+    the identical command
+  - **no redundant re-reads** of regions already in context
+  - **ASCII anchors** for edits in files containing unicode (×, →, …)
 
 ## Evaluation
 
@@ -97,6 +112,30 @@ GUI workflow matching `train.py`:
 Note: if the GUI's tool-call rendering differs from the embedded JSON style,
 prefer `train.py` (it renders with the GGUF's own chat template, guaranteeing
 the exact Qwen4 tool-call format).
+
+## Dataset pipeline (1 + 4: mining + template expansion)
+
+| File | Examples | Source |
+|---|---|---|
+| `dataset.jsonl` | 19 | hand-crafted (incl. anti-loop cases) |
+| `mined_examples.jsonl` | 16 | `mine_sessions.py` — real failures extracted from `.liveai/sessions/*.json` logs (read errors, tool errors, repeated calls) with corrected recovery turns |
+| `expanded_examples.jsonl` | 72 | `expand_templates.py` — phrasing/path/argument variations of the 6 core intents |
+| **`train_full.jsonl`** | **96** | merged + deduplicated → **what `train.py` trains on** |
+| `dataset_sharegpt.jsonl` | 96 | ShareGPT conversion of `train_full.jsonl` for the Studio GUI |
+
+Regenerate everything:
+
+```bash
+python3 mine_sessions.py                          # scan session logs
+python3 expand_templates.py --multiplier 12       # template variations
+# merge step: see train.py header / rebuild train_full.jsonl
+```
+
+Honest caveat: 96 examples is still a **pipeline-validation** scale dataset —
+enough to prove the loop works end-to-end and measure eval deltas, but for a
+production-grade tool-use model you'll want to grow `mined_examples.jsonl`
+(keep using the harness; every failed/looping session is fuel) and add
+synthetic generation from a strong model.
 
 ## Next steps
 

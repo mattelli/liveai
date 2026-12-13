@@ -1,0 +1,57 @@
+[
+  {
+    "name": "read_simple",
+    "passed": true,
+    "detail": "read_text_file with correct args"
+  },
+  {
+    "name": "search_one_file",
+    "passed": true,
+    "detail": "search_in_file with correct args"
+  },
+  {
+    "name": "search_recursive",
+    "passed": true,
+    "detail": "search_pattern_in_files with correct args"
+  },
+  {
+    "name": "write_new_file",
+    "passed": true,
+    "detail": "write_text_file with correct args"
+  },
+  {
+    "name": "append_line",
+    "passed": true,
+    "detail": "write_text_file with correct args"
+  },
+  {
+    "name": "window_read",
+    "passed": true,
+    "detail": "read_text_file with correct args"
+  },
+  {
+    "name": "negative_math",
+    "passed": true,
+    "detail": "no tool call (correct)"
+  },
+  {
+    "name": "negative_knowledge",
+    "passed": true,
+    "detail": "no tool call (correct)"
+  },
+  {
+    "name": "negative_greeting",
+    "passed": true,
+    "detail": "no tool call (correct)"
+  },
+  {
+    "name": "anti_loop_after_failed_replace",
+    "passed": false,
+    "detail": "called 'search_in_file', expected 'read_text_file'"
+  },
+  {
+    "name": "anti_loop_after_timeout",
+    "passed": false,
+    "detail": "called 'search_in_file', expected 'run_command'"
+  }
+]

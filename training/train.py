@@ -41,8 +41,13 @@ def to_prompt(example):
     )
 
 
-with open("dataset.jsonl", encoding="utf-8") as f:
+# Full training set: hand-crafted + mined from sessions + template-expanded.
+# Use "dataset.jsonl" instead to train on the 19 curated examples only.
+DATASET = "train_full.jsonl"
+
+with open(DATASET, encoding="utf-8") as f:
     data = [json.loads(line) for line in f if line.strip()]
+print(f"Loaded {len(data)} examples from {DATASET}")
 
 trainer = SFTTrainer(
     model=model,
