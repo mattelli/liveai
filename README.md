@@ -94,10 +94,6 @@ See [Whisper](https://huggingface.co/openai/whisper-medium)
 git lfs install
 git clone https://huggingface.co/guillaumekln/faster-whisper-medium
 
-# B) Python 
-from faster_whisper import WhisperModel
-model = WhisperModel("medium", device="auto", compute_type="int8")
-
 ```
 
 ## LLM backend (OpenAI-compatible API)
