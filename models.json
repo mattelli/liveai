@@ -1,9 +1,4 @@
 {
-  "strata-qwen4": {
-    "api_key_env": "STRATA_API_KEY",
-    "base_url": "http://localhost:8080/v1",
-    "model": "qwen4-35b-a3b-compact"
-  },
   "llamacpp-qwen4": {
     "api_key_env": "LLAMACPP_API_KEY",
     "base_url": "http://localhost:9931/v1",
@@ -18,6 +13,11 @@
     "api_key_env": "LLAMACPP_API_KEY",
     "base_url": "http://localhost:9931/v1",
     "model": "qwen3.5-9b"
+  },
+  "strata-qwen4": {
+    "api_key_env": "STRATA_API_KEY",
+    "base_url": "http://localhost:8080/v1",
+    "model": "qwen4-35b-a3b-compact"
   },
   "ternary-bonsai": {
     "api_key_env": "TOGETHER_API_KEY",
