@@ -2117,7 +2117,19 @@ class Brain(OpenAICore):
         return "Interrupt requested"
 
     def _context_usage(self) -> tuple[float, int]:
-        """Approximate context usage (no server-side tokenizer available)."""
+        """Context usage from the server's actual prompt_tokens (when available).
+
+        Prefers the server-reported ``prompt_tokens`` from the last round's
+        ``stream_options.include_usage`` response (stored in ``_last_round_usage``).
+        Falls back to the ~4-chars-per-token heuristic when the server does not
+        report usage. Returns ``(usage_percentage, context_window)``.
+        """
+        # Prefer server-reported prompt tokens if available
+        usage = getattr(self, "_last_round_usage", None)
+        if usage and usage[0]:  # (prompt_tokens, completion_tokens) tuple
+            prompt_tokens = usage[0]
+            return float(prompt_tokens / self._context_window) * 100, self._context_window
+        # Fallback: rough heuristic (no server-side tokenizer)
         chars = sum(len(str(m.get("content") or "")) for m in self._messages)
         tokens = chars // 4  # rough ~4 chars per token estimate
         return float(tokens / self._context_window) * 100, self._context_window

@@ -107,6 +107,7 @@ class _BareAgent(live_ai_mod.Agent):
         self._max_parallel_tools = 0
         self._turn_usage = [0, 0]
         self._turn_tool_calls = 0
+        self._last_round_usage = None  # _context_usage() checks this; None = use heuristic
 
 
 def _agent_with_tool_result(result: str, limit: int) -> _BareAgent:
