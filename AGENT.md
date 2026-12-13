@@ -2,7 +2,7 @@
 
 ## Startup
 
-1. On startup, get the current OS.
+1. On startup, get system info eg.: CPU, RAM, GPU, VRAM.
 2. Get the current working directory.
 
 ## Goals
@@ -27,7 +27,9 @@
    **proceed one task at the time and commit, ask confirmation before start with the next task**.
    **detail what has been done in each commit message**.
 
-   **If NO**, always ask the user whether the changes can be committed.
+   **If NO**, 
+   - verify the implementation with unit tests;
+   - always ask the user whether the changes can be committed.
 
 ## Processes
 
