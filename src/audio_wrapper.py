@@ -240,11 +240,26 @@ class SpeechDetector:
         """Load the Whisper model on first use and return it."""
         if self._model is None:
             self.logger.info(f"🚀 Loading Audio to Text model from {self._model_path} ...")
-            self._model = WhisperModel(
-                str(self._model_path),
-                device=self._model_backend,
-                compute_type=self._compute_type,
-            )
+            try:
+                self._model = WhisperModel(
+                    str(self._model_path),
+                    device=self._model_backend,
+                    compute_type=self._compute_type,
+                )
+            except RuntimeError as exc:
+                # e.g. CUDA out of memory / cuBLAS errors when the GPU is
+                # occupied by another process: fall back to CPU.
+                if self._model_backend == "cpu":
+                    raise
+                self.logger.warning(
+                    f"⚠️  Failed to load model on '{self._model_backend}' ({exc}). "
+                    "Falling back to CPU ..."
+                )
+                self._model = WhisperModel(
+                    str(self._model_path),
+                    device="cpu",
+                    compute_type=self._compute_type,
+                )
             self.logger.info("✅ Model loaded.")
         return self._model
 

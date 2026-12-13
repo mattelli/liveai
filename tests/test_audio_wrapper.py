@@ -309,6 +309,50 @@ def test_model_backend_and_compute_type_passed_through(monkeypatch, tmp_path):
     assert seen == {"device": "cpu", "compute_type": "int8_float16"}
 
 
+def test_model_falls_back_to_cpu_on_runtime_error(monkeypatch, tmp_path):
+    model_dir = tmp_path / "m"
+    model_dir.mkdir()
+    calls = []
+
+    def fake_backend(path, device=None, compute_type=None):
+        calls.append(device)
+        if device != "cpu":
+            raise RuntimeError("cuBLAS failed with status CUBLAS_STATUS_NOT_SUPPORTED")
+        return FakeWhisperModel()
+
+    monkeypatch.setattr(aw, "WhisperModel", fake_backend)
+    detector = aw.SpeechDetector(
+        model_path=model_dir, device=FakeDevice(),
+        stream_factory=lambda **kw: FakeStream([np.zeros(4, dtype=np.int16)] * 2),
+        time_func=_Clock(), calibration_chunks=2,
+        model_backend="auto", compute_type="int8",
+    )
+    model = detector._ensure_model()
+    assert model is not None
+    assert calls == ["auto", "cpu"]
+
+
+def test_model_cpu_error_is_not_retried(monkeypatch, tmp_path):
+    model_dir = tmp_path / "m"
+    model_dir.mkdir()
+    calls = []
+
+    def fake_backend(path, device=None, compute_type=None):
+        calls.append(device)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(aw, "WhisperModel", fake_backend)
+    detector = aw.SpeechDetector(
+        model_path=model_dir, device=FakeDevice(),
+        stream_factory=lambda **kw: FakeStream([np.zeros(4, dtype=np.int16)] * 2),
+        time_func=_Clock(), calibration_chunks=2,
+        model_backend="cpu", compute_type="int8",
+    )
+    with pytest.raises(RuntimeError, match="boom"):
+        detector._ensure_model()
+    assert calls == ["cpu"]  # no retry loop
+
+
 # ------------------------------------------------------------- A9 end to end
 
 
