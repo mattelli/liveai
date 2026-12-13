@@ -4,6 +4,11 @@
     "base_url": "http://localhost:8080/v1",
     "model": "qwen4-35b"
   },
+  "llamacpp-qwen4": {
+    "api_key_env": "LLAMACPP_API_KEY",
+    "base_url": "http://localhost:9931/v1",
+    "model": "qwen4-35b"
+  },
   "llamacpp-bonsai-27b": {
     "api_key_env": "LLAMACPP_API_KEY",
     "base_url": "http://localhost:9931/v1",
