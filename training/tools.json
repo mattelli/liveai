@@ -1,0 +1,90 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "read_text_file",
+      "description": "Read a text file and return its contents as a string. Useful when user asks for content description. Optional start_line (1-based) and line_count read only a window of the file, e.g. after search_in_file / search_pattern_in_files report line numbers. number_lines prefixes each line with its number.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file": {"type": "string", "description": "Path of the text file to read."},
+          "start_line": {"type": "integer", "description": "1-based first line to read (0 = from start)."},
+          "line_count": {"type": "integer", "description": "Number of lines to read (0 = to end)."},
+          "number_lines": {"type": "boolean", "description": "Prefix each line with its number."},
+          "max_file_bytes": {"type": "integer", "description": "Cap bytes read (0 = unlimited)."},
+          "checksum": {"type": "boolean", "description": "Append a sha1 digest line of the returned text."}
+        },
+        "required": ["file"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "write_text_file",
+      "description": "Write a text file with the given path and string content. Existing files are only replaced when overwrite is True; with append True the content is appended instead.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file": {"type": "string", "description": "Path of the file to write."},
+          "content": {"type": "string", "description": "Text content to write."},
+          "overwrite": {"type": "boolean", "description": "Replace an existing file (default False)."},
+          "append": {"type": "boolean", "description": "Append to the file instead of writing (default False)."}
+        },
+        "required": ["file", "content"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_in_file",
+      "description": "Search for a pattern in a specified file. Returns the line numbers where the pattern is found.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pattern": {"type": "string", "description": "Literal pattern to search for."},
+          "file": {"type": "string", "description": "Path of the file to search."}
+        },
+        "required": ["pattern", "file"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_pattern_in_files",
+      "description": "Search for a pattern in files within a directory recursively. Returns file paths and line numbers where the pattern is found. include_extensions/exclude_extensions accept 'py' or '.py'. exclude_dirs skips whole directories (comma-separated names).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pattern": {"type": "string", "description": "Literal pattern to search for."},
+          "directory": {"type": "string", "description": "Directory to search recursively."},
+          "include_extensions": {"type": "string", "description": "Comma-separated extensions to include (empty = all)."},
+          "exclude_extensions": {"type": "string", "description": "Comma-separated extensions to exclude."},
+          "exclude_glob": {"type": "string", "description": "Glob of hidden entries to skip (default '.*')."},
+          "exclude_dirs": {"type": "string", "description": "Comma-separated directory names to skip (default 'target')."},
+          "max_file_bytes": {"type": "integer", "description": "Skip files larger than this (0 = unlimited)."}
+        },
+        "required": ["pattern", "directory"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "replace_string_in_file",
+      "description": "Replace all literal occurrences of old_string in a file with new_string and report the number of replacements. Use read_text_file first to get the exact current text.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "Path of the file to patch."},
+          "old_string": {"type": "string", "description": "Exact text to find."},
+          "new_string": {"type": "string", "description": "Replacement text."},
+          "expected_replacements": {"type": "integer", "description": "Expected number of replacements (0 to skip the check)."}
+        },
+        "required": ["path", "old_string", "new_string"]
+      }
+    }
+  }
+]
