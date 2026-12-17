@@ -25,9 +25,7 @@ context_trim_ratio = 0.7           # prune oldest complete tool rounds when cont
 context_keep_messages = 40         # recent messages never pruned (used when context_trim_ratio > 0)
 auto_compaction = false            # run compact_chat (summary) instead of plain pruning when context_trim_ratio is exceeded (false = legacy pruning only; group-aligned split, head excluded, idempotent, never grows the history)
 # compact_keep_messages = 4        # recent turns kept by auto-compaction (default: context_keep_messages)
-# Vision support and the context window are auto-detected from the model metadata reported by the server (OpenAI /models endpoint, e.g. LMStudio max_context_length). 
-# Only set the optional overrides below for servers that do not report them:
-# vision = true
+vision = true
 # context_window = 8192
 
 [agent] # agent configuration
