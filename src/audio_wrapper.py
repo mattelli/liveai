@@ -14,6 +14,35 @@ class AudioDeviceError(RuntimeError):
     """Raised when no usable audio input device is available."""
 
 
+def read_text_line(hint: str, preferred: str | None = None) -> str:
+    """Print ``hint`` and read one typed line for the C1/C2 flows.
+
+    ``preferred`` (the transcript in the C2 flow) is only printed for
+    reference: plain ``input()`` cannot pre-fill the line. Returns the typed
+    text, or ``""`` — meaning "cancel" — on an empty line, EOF or Ctrl+C.
+    """
+    cprint(f"\r\n{hint}", "cyan")
+    if preferred:
+        cprint(f"   📝 {preferred}", "grey")
+    try:
+        return input().strip()
+    except (EOFError, KeyboardInterrupt):
+        return ""
+
+
+def plain_listen_and_transcribe(detector, silence_timeout_s: float,
+                                samplerate: int = 16000) -> str:
+    """Today's behavior: record, transcribe, return the text.
+
+    A module-level function (not a method) so it also works with the
+    ``SimpleNamespace`` doubles used in the tests.
+    """
+    audio = detector.listen(silence_timeout_s=silence_timeout_s, samplerate=samplerate)
+    if np.asarray(audio).size == 0:
+        return ""
+    return detector.transcribe(audio_to_wav_buffer(audio, samplerate=samplerate))
+
+
 class InputAudioDevice:
 
     def __init__(self):
@@ -137,12 +166,17 @@ def capture_speech(
         datatype: str = 'int16',
         clear_timeout_s: float = 30.0,
         max_record_chunks: int | None = None,
+        should_abort=None,
     ) -> np.ndarray:
     """
     Record until ``silence_timeout_s`` of consecutive sub-threshold chunks.
 
     Returns the trimmed speech samples, or an empty array if no speech was
     detected. ``max_record_chunks`` bounds the total number of chunks read.
+
+    ``should_abort`` is an optional zero-argument callable checked once per
+    loop iteration (next to ``on_level``). When it returns True the loop stops
+    immediately and an empty array is returned: the recording is discarded.
     """
     chunk_size = int(chunk_time_s * samplerate)
     timeout_chunks = max(1, int(silence_timeout_s / chunk_time_s))
@@ -152,6 +186,8 @@ def capture_speech(
     start_chunk = 0
     start_time = time_func()
     read_count = 0
+    empty = np.empty(0, dtype=datatype)
+    aborted = False
 
     with stream_factory(
         samplerate=samplerate, channels=channels, dtype=datatype,
@@ -164,6 +200,10 @@ def capture_speech(
             level = rms(chunk)
             if on_level is not None:
                 on_level(level)
+
+            if should_abort is not None and should_abort():
+                aborted = True
+                break
 
             if level > threshold:
                 if not speech_started:
@@ -183,7 +223,8 @@ def capture_speech(
             if max_record_chunks is not None and read_count >= max_record_chunks:
                 break
 
-    empty = np.empty(0, dtype=datatype)
+    if aborted:
+        return empty
     if not speech_started or not chunks:
         return empty
     tolerance = timeout_chunks // 2
@@ -270,13 +311,15 @@ class SpeechDetector:
             samplerate: int = 16000,
             chunk_time_s: float = 0.1,
             datatype: str = 'int16',
-            clear_timeout_s: float = 30.0
+            clear_timeout_s: float = 30.0,
+            should_abort=None,
         ) -> np.ndarray:
         """
         Record audio from the microphone until a silence timeout is detected.
 
         Non-blocking, chunk-based recording. Returns an empty array when no
-        speech was detected.
+        speech was detected or when ``should_abort`` fired (see
+        :func:`capture_speech`).
         """
         self.logger.info(f"🎤 Listening ... (Silence timeout: {silence_timeout_s} s). Press Ctrl+C to quit.")
 
@@ -297,6 +340,7 @@ class SpeechDetector:
             chunk_time_s=chunk_time_s,
             datatype=datatype,
             clear_timeout_s=clear_timeout_s,
+            should_abort=should_abort,
         )
 
     def transcribe(self, audio: str | Path | io.BufferedIOBase) -> str:
@@ -315,10 +359,65 @@ class SpeechDetector:
     def listen_and_transcribe(
             self,
             silence_timeout_s: float,
-            samplerate: int = 16000
+            samplerate: int = 16000,
+            key_listener=None,
         ) -> str:
-        """Record speech and return its transcription (empty string if silent)."""
-        audio = self.listen(silence_timeout_s=silence_timeout_s, samplerate=samplerate)
+        """Record speech and return its transcription (empty string if silent).
+
+        ``key_listener`` (a :class:`src.keyboard_listener.KeyListener`) enables
+        the two voice-mode keyboard flows:
+
+        * **C1 — switch to text**: while recording, the switch key discards the
+          recording and the turn prompt becomes a typed line.
+        * **C2 — replace transcript**: the insert key lets the recording finish
+          normally; the transcript is printed and the user may type a
+          replacement/extended line.
+
+        The listener is opened and closed around this call only, so the
+        terminal is never in raw mode while ``input()`` reads the typed line.
+        With ``key_listener=None`` (or a listener that could not start) the
+        behavior is unchanged.
+        """
+        if key_listener is None:
+            return plain_listen_and_transcribe(self, silence_timeout_s, samplerate)
+
+        with key_listener:
+            if not getattr(key_listener, "started", False):
+                # Not a TTY / raw mode unavailable: today's behavior.
+                return plain_listen_and_transcribe(self, silence_timeout_s, samplerate)
+
+            state = {"insert": False, "switch": False}
+
+            def should_abort() -> bool:
+                action = key_listener.poll()
+                if action == "switch":
+                    state["switch"] = True
+                    return True
+                if action == "insert":
+                    state["insert"] = True
+                return False
+
+            audio = self.listen(
+                silence_timeout_s=silence_timeout_s,
+                samplerate=samplerate,
+                should_abort=should_abort,
+            )
+
+        # Raw mode is released here: the typed line below must not be eaten by
+        # the key listener.
+        if state["switch"]:
+            return read_text_line(
+                "✏️ Text mode — Enter to send, empty line to cancel"
+            )
+
         if np.asarray(audio).size == 0:
             return ""
-        return self.transcribe(audio_to_wav_buffer(audio, samplerate=samplerate))
+        transcript = self.transcribe(audio_to_wav_buffer(audio, samplerate=samplerate))
+
+        if state["insert"]:
+            edited = read_text_line(
+                "✏️ Type a replacement, or Enter to keep the transcript",
+                preferred=transcript,
+            )
+            return edited or transcript  # empty line keeps the transcript
+        return transcript
