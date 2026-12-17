@@ -1,5 +1,22 @@
 # Written Plan — Voice-mode keyboard text handoff (C1 + C2)
 
+> Revision 2 — review fixes applied. Changes vs. revision 1:
+> - **No Esc, no pre-fill**: the typed/edited line uses plain `input()`.
+>   `input()` cannot see Esc and cannot pre-fill, so both were dropped.
+>   "Cancel" is now an **empty line** (Enter on an empty line).
+> - **Per-turn listener scope**: the key listener lives only for the duration
+>   of one `listen_and_transcribe` call, not for the whole session. This
+>   removes the raw-mode-vs-`input()` race and stops key capture during TTS
+>   playback / agent processing.
+> - **`capture_speech` gets an abort hook**: C1 needs to stop the recording
+>   loop, which revision 1 did not cover.
+> - **No background thread**: `capture_speech` already polls every
+>   `chunk_time_s` (0.1 s), so a non-blocking `poll()` in that loop gives
+>   ≤100 ms latency with no thread, no `Event`, no `wait()`.
+> - Sentinel pinned to `""` (never `None`); `config-code.toml` included;
+>   default contradiction resolved; existing tests that must be touched are
+>   listed explicitly.
+
 ## Goals
 
 When running `main.py` **without** `--chat` (voice mode), allow the user to
@@ -9,10 +26,10 @@ add typed text around the prompt produced by the audio wrapper
 - **C1 — switch to text** (configurable key, default `t`): while the mic is
   listening, pressing the key discards the current recording and the turn
   prompt is typed text instead of speech.
-- **C2 — insert/edit transcript** (configurable key, default `i`): pressing
+- **C2 — replace/extend transcript** (configurable key, default `i`): pressing
   the key lets the recording finish and transcribe normally; the transcript is
-  then pre-filled into an editable text line so the user can correct or extend
-  it before it is sent.
+  then shown and the user may type a replacement/extended line before it is
+  sent.
 - Both keys are configurable in `config.toml` under `[speech_det]`; the whole
   feature has a master switch.
 - Platforms: **Linux (termios)** and **Windows (msvcrt)**.
@@ -21,95 +38,135 @@ add typed text around the prompt produced by the audio wrapper
 
 - `main.py` (voice mode) builds
   `read_prompt = lambda: detector.listen_and_transcribe(silence_timeout_s=...)`.
-- `SpeechDetector.listen_and_transcribe` (`src/audio_wrapper.py`) blocks in
-  `record_audio()` until a silence timeout, transcribes with faster-whisper
-  and returns the text.
-- stdin is not read at all during voice turns: the terminal is fully occupied
-  by the recording loop, so no typed text can be captured.
-- `ConversationSession.run()` (`src/session.py`) simply calls `read_prompt()`
-  and uses the returned string as the turn prompt.
+- `SpeechDetector.listen_and_transcribe` (`src/audio_wrapper.py:315`) calls
+  `self.listen(...)` → `capture_speech(...)` (`src/audio_wrapper.py:127`),
+  which blocks in a `stream.read(chunk_size)` loop until a silence timeout,
+  then transcribes with faster-whisper and returns the text.
+- `capture_speech` has **no abort/cancel hook**: the loop only exits on
+  silence timeout, `clear_timeout_s` bookkeeping, or `max_record_chunks`.
+- stdin is not read at all during voice turns, so no typed text can be
+  captured.
+- `ConversationSession.run()` (`src/session.py:123`) calls `read_prompt()` and
+  uses the returned string as the turn prompt; `None` means **EOF → session
+  ends**, `""` means **skip turn** (`src/session.py:130-134`).
 
 ## Expected behavior
 
-1. In voice mode, a background key-listener thread reads stdin in raw mode
-   (no echo) while the mic listens.
+1. In voice mode, for the duration of **one** `listen_and_transcribe` call, a
+   key listener reads stdin in raw mode (no echo) while the mic listens.
 2. Pressing the **switch key** (`t` by default):
    - the current recording is discarded and the stream closed;
-   - a hint is printed (`✏️ Text mode — Enter to send, Esc to cancel`);
+   - a hint is printed (`✏️ Text mode — Enter to send, empty line to cancel`);
    - a normal text line is read via `input()`;
-   - Enter → the typed text becomes the turn prompt;
-     Esc / empty line → back to voice listening (no turn).
-3. Pressing the **insert key** (`i` by default):
+   - non-empty line → the typed text becomes the turn prompt;
+     empty line → back to voice listening (no turn).
+3. Pressing the **replace key** (`i` by default):
    - recording continues until the normal silence-based end and is
      transcribed;
-   - a hint is printed and the transcript is pre-filled into an editable
-     text line (`✏️ Edit transcript — Enter to send, Esc to keep original`);
-   - Enter → the edited text becomes the turn prompt;
-     Esc → the raw transcript is used unchanged.
+   - the transcript is printed, then a hint
+     (`✏️ Type a replacement, or Enter to keep the transcript`);
+   - non-empty line → the typed text becomes the turn prompt;
+     empty line → the raw transcript is used unchanged.
 4. Any other key is ignored (no accidental triggers).
 5. Terminal state (echo, raw mode) is always restored, even on errors or
-   Ctrl+C (`finally` cleanup).
-6. With `keyboard_text_mode = false` (default in code when the section is
+   Ctrl+C (`finally` cleanup), and **before** any `input()` call.
+6. With `keyboard_text_mode = false` (code fallback when the section/key is
    missing), behavior is **identical to today**.
+7. If stdin is not a TTY (piped input, `pythonw.exe`), the listener is not
+   started and behavior is **identical to today**.
 
 ## Design
 
 ### New module: `src/keyboard_listener.py`
 
-- `class KeyListener`: context manager; background daemon thread;
-  `wait(timeout_s=None) -> "switch" | "insert" | None`.
-- POSIX backend: `termios` + `tty.setcbreak`, `select` on stdin, single
-  character read per poll tick.
-- Windows backend: `msvcrt.kbhit()/getwch()` polling loop.
-- Both backends isolated behind a small `_RawKeySource` interface so tests can
-  inject a fake source (no real terminal needed).
+- `class KeyListener`: context manager, **no background thread**.
+  - `poll() -> "switch" | "insert" | None`: non-blocking; returns the mapped
+    key if one is pending, else `None`.
+  - `__enter__` puts the terminal in raw/cbreak mode; `__exit__` restores it
+    (idempotent, safe on exception).
+  - `started: bool` — `False` when stdin is not a TTY or raw mode is
+    unavailable; `poll()` then always returns `None`.
+- POSIX backend: `termios` + `tty.setcbreak`, `select.select([stdin], [], [], 0)`
+  then a single-character `os.read`. `\x1b` (Esc) is **consumed and ignored**,
+  never mapped (avoids arrow-key false positives).
+- Windows backend: `msvcrt.kbhit()` / `msvcrt.getwch()`.
+- Both backends behind a small `_RawKeySource` interface so tests inject a
+  fake source (no real terminal needed).
+- Key mapping is case-insensitive, driven by the configured `switch_key` /
+  `insert_key`; `""` disables that key.
 
 ### `src/audio_wrapper.py`
 
+- `capture_speech(..., should_abort=None)`: `should_abort` is an optional
+  zero-arg callable checked once per loop iteration (next to the existing
+  `on_level` call); when it returns `True` the loop breaks immediately and
+  returns an **empty array** (recording discarded).
+- `SpeechDetector.listen(..., should_abort=None)`: forwards to
+  `capture_speech`.
 - `SpeechDetector.listen_and_transcribe(..., key_listener=None)`:
-  - runs `record_audio` with an `on_key`-style check (or a thread racing
-    `key_listener.wait()`);
-  - C1: on switch key → stop/flush recording, return sentinel so the caller
-    reads a typed line;
-  - C2: on insert key → record/transcribe as usual, then hand the transcript
-    to an editable-input callback.
-- The typed-line editing itself lives in a small helper
-  (`read_text_line(preferred=None)`), reused by both C1 and C2.
+  - opens the listener for the call only (`with`), so raw mode is released
+    before any `input()`;
+  - C1: `should_abort=lambda: key_listener.poll() == "switch"` → on abort,
+    close the stream, print the hint, `read_text_line()`; non-empty → return
+    it, empty → return `""` (skip turn, **never `None`**);
+  - C2: records/transcribes as usual; if `key_listener.poll() == "insert"`
+    was seen during recording, print the transcript + hint and
+    `read_text_line()`; non-empty → return it, empty → return the raw
+    transcript;
+  - `key_listener=None` or `not key_listener.started` → unchanged behavior.
+- Helper `read_text_line(hint, preferred=None) -> str`: prints the hint and
+  calls `input()`; returns `""` on `EOFError`/`KeyboardInterrupt`. `preferred`
+  is only used for the printed transcript (no pre-fill is possible with
+  `input()`).
 
 ### `main.py`
 
-- Build a `KeyListener` from `[speech_det]` config when the master switch is
-  on; pass it into `read_prompt`; print the mode hints; close the listener in
-  the existing `finally`.
+- Build the `KeyListener` from `[speech_det]` config when the master switch is
+  on and pass it into `read_prompt`; the listener is created per turn inside
+  the lambda (or reused but entered/exited per turn by
+  `listen_and_transcribe`).
+- Print the available keys once at startup when the feature is on.
+- No session-wide `finally` close is needed (per-turn `with`), but the
+  listener object is closed defensively in the existing `finally`.
 
-### `config.toml` (new `[speech_det]` keys, documented with comments)
+### `config.toml` **and** `config-code.toml` (new `[speech_det]` keys)
 
 ```toml
 keyboard_text_mode = true   # master switch for type-to-text during listening
 switch_key = "t"            # C1: discard recording, type the whole prompt
-insert_key = "i"            # C2: finish recording, edit/extend the transcript
+insert_key = "i"            # C2: finish recording, then replace/extend the transcript
 ```
 
-(`""` disables the individual key; empty/missing section = feature off.)
+- Shipped template (`config-code.toml`): `keyboard_text_mode = true`.
+- Code fallback when the key/section is missing: `False` (feature off).
+- `""` disables the individual key.
 
 ## Verification — unit tests
 
 - `tests/test_keyboard_listener.py` (new):
-  - fake raw-key source delivers `t` → `wait()` returns `"switch"`;
-  - `i` → `"insert"`; other keys ignored;
-  - timeout returns `None`;
-  - context-manager exit restores the source / stops the thread;
+  - fake raw-key source delivers `t` → `poll()` returns `"switch"`;
+  - `i` → `"insert"`; other keys ignored; `\x1b` ignored;
+  - no pending key → `None`;
+  - context-manager exit restores the source (raw mode off);
+  - non-TTY stdin → `started is False`, `poll()` always `None`;
   - backend selection picks termios on POSIX, msvcrt on Windows (mocked).
 - `tests/test_audio_wrapper.py` (extended):
+  - `capture_speech(should_abort=...)` aborts mid-recording and returns an
+    empty array; existing `capture_speech` tests stay green;
   - C1: switch key during recording → recording discarded, typed line used;
-  - C2: insert key → transcript transcribed, edited text used; Esc keeps
-    original;
+    empty line → `""` (not `None`);
+  - C2: insert key → transcript transcribed, replacement used; empty line →
+    raw transcript kept;
   - no keys pressed → current behavior unchanged;
   - `key_listener=None` → current behavior unchanged;
-  - terminal/stdin state restored on exception.
+  - raw mode released before `input()` is called (asserted via the fake
+    source), and restored on exception.
 - `tests/test_main.py` (extended):
   - `[speech_det] keyboard_text_mode` off → no listener created;
-  - on → listener created with configured keys and passed to `read_prompt`.
+  - on → listener created with configured keys and passed to `read_prompt`;
+  - **fix the existing stub** at `tests/test_main.py:285`
+    (`def listen_and_transcribe(self, silence_timeout_s)`) to accept the new
+    keyword argument, otherwise `main()` raises `TypeError`.
 - Full `pytest` run after every task; suite must stay green.
 
 ## Task breakdown — one commit per task
@@ -122,17 +179,18 @@ what was done.
    `src/keyboard_listener.py` with POSIX + Windows backends behind an
    injectable key-source interface, plus `tests/test_keyboard_listener.py`.
    Commit: "feat(audio): add KeyListener for raw-mode key capture in voice
-   mode (POSIX termios + Windows msvcrt) with unit tests".
-2. **Task 2 — SpeechDetector integration (C1/C2)**
-   `listen_and_transcribe(..., key_listener=...)`, C1 discard-and-type,
-   C2 edit-transcript flows, `read_text_line` helper; extend
+   mode (POSIX termios + Windows msvcrt, injectable key source); unit tests".
+2. **Task 2 — recording abort hook + C1/C2 flows**
+   `should_abort` in `capture_speech` / `listen`; C1/C2 flows and
+   `read_text_line` helper in `listen_and_transcribe`; extend
    `tests/test_audio_wrapper.py`.
-   Commit: "feat(audio): C1 switch-to-text and C2 edit-transcript flows in
-   listen_and_transcribe, driven by KeyListener; unit tests".
+   Commit: "feat(audio): C1 switch-to-text and C2 replace-transcript flows in
+   listen_and_transcribe, driven by KeyListener; should_abort hook in
+   capture_speech; unit tests".
 3. **Task 3 — wiring and configuration**
-   `main.py` builds/closes the listener from `[speech_det]` config, hints
-   printed; new documented keys in `config.toml`; README note; extend
-   `tests/test_main.py`.
+   `main.py` builds the listener from `[speech_det]` config per turn, hints
+   printed; new documented keys in `config.toml` and `config-code.toml`;
+   README section; extend `tests/test_main.py` (including the stub fix).
    Commit: "feat(main): wire KeyListener into voice-mode read_prompt with
    [speech_det] keyboard_text_mode/switch_key/insert_key config; tests +
    docs".
@@ -144,5 +202,11 @@ what was done.
 ## Open points
 
 - Exact hint wording / UX polish may evolve during implementation.
+- No pre-fill and no Esc: `input()` cannot do either. If pre-fill or Esc
+  cancel is wanted later, the text line must move to `prompt_toolkit`
+  (already a dependency, used by `--chat`), which would also remove the need
+  for two raw-key backends.
+- `session.py:431` also calls `read_prompt()` for tool interactions; with the
+  per-turn scope the keys are live there too (same behavior as a normal turn).
 - If the terminal does not support raw mode (piped stdin), the feature
   degrades gracefully to current behavior (listener not started).
