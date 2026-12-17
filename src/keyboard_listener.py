@@ -27,7 +27,7 @@ from __future__ import annotations
 import os
 import sys
 
-__all__ = ["KeyListener", "supports_raw_keys"]
+__all__ = ["KeyListener", "supports_raw_keys", "keyboard_hint"]
 
 # A lone ESC is also the first byte of an arrow-key sequence (``\x1b[A``).
 # Single-character reads cannot tell them apart, so ESC is never mapped.
@@ -46,6 +46,36 @@ def _normalize_key(key: str | None) -> str:
     if len(key) != 1:
         return ""
     return key.lower()
+
+
+def keyboard_hint(switch_key: str = "t", insert_key: str = "i") -> str:
+    """Build the listening hint for the C1/C2 keys ("" when both are off).
+
+    A key whose value is ``""`` is omitted, so a disabled key is never
+    advertised. Lives here (not in ``src.audio_wrapper``) so the session
+    banner can use it without importing the audio stack.
+    """
+    parts = []
+    if switch_key:
+        parts.append(f"[{switch_key}] type")
+    if insert_key:
+        parts.append(f"[{insert_key}] edit")
+    return " · ".join(parts)
+
+
+def keyboard_hint(switch_key: str = "t", insert_key: str = "i") -> str:
+    """Build the listening hint for the C1/C2 keys ("" when both are off).
+
+    A key whose value is ``""`` is omitted, so a disabled key is never
+    advertised. Lives here (not in ``src.audio_wrapper``) so the session
+    banner can use it without importing the audio stack.
+    """
+    parts = []
+    if switch_key:
+        parts.append(f"[{switch_key}] type")
+    if insert_key:
+        parts.append(f"[{insert_key}] edit")
+    return " · ".join(parts)
 
 
 class _RawKeySource:

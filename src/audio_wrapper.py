@@ -8,6 +8,7 @@ from logging import getLogger
 from faster_whisper import WhisperModel
 
 from src.common import cprint
+from src.keyboard_listener import keyboard_hint
 
 
 class AudioDeviceError(RuntimeError):
@@ -80,11 +81,18 @@ def get_audio_tone(
     return (wave * np.iinfo(np.int16).max).astype(np.int16)
 
 
-def format_level(rms: float, threshold: float, show: bool) -> str:
-    """Build the live RMS level line. Empty string when show is False."""
+def format_level(rms: float, threshold: float, show: bool, hint: str = "") -> str:
+    """Build the live RMS level line. Empty string when show is False.
+
+    ``hint`` (e.g. ``"[t] type · [i] edit"``) is appended when non-empty, so
+    the voice-mode keys stay visible while the mic listens.
+    """
     if not show:
         return ""
-    return f"\rIN-Audio RMS: {rms:.3f} | Silence threshold [{threshold:.3f}] "
+    line = f"\rIN-Audio RMS: {rms:.3f} | Silence threshold [{threshold:.3f}] "
+    if hint:
+        line += f"  {hint}"
+    return line
 
 
 def rms(samples: np.ndarray) -> float:
@@ -313,6 +321,7 @@ class SpeechDetector:
             datatype: str = 'int16',
             clear_timeout_s: float = 30.0,
             should_abort=None,
+            hint: str = "",
         ) -> np.ndarray:
         """
         Record audio from the microphone until a silence timeout is detected.
@@ -320,11 +329,17 @@ class SpeechDetector:
         Non-blocking, chunk-based recording. Returns an empty array when no
         speech was detected or when ``should_abort`` fired (see
         :func:`capture_speech`).
+
+        ``hint`` (e.g. ``"[t] type · [i] edit"``) is shown once when listening
+        starts and kept in the live RMS line, so the voice-mode keys stay
+        visible. Empty means "no keyboard text mode": nothing extra is shown.
         """
         self.logger.info(f"🎤 Listening ... (Silence timeout: {silence_timeout_s} s). Press Ctrl+C to quit.")
+        if hint:
+            cprint(f"🎤 Listening ...  {hint}", "grey", flush=True)
 
         def on_level(level: float) -> None:
-            line = format_level(level, self.silence_threshold, self.show_levels)
+            line = format_level(level, self.silence_threshold, self.show_levels, hint)
             if line:
                 cprint(line, "reset", end="", flush=True)
 
@@ -397,10 +412,15 @@ class SpeechDetector:
                     state["insert"] = True
                 return False
 
+            hint = keyboard_hint(
+                getattr(key_listener, "switch_key", "t"),
+                getattr(key_listener, "insert_key", "i"),
+            )
             audio = self.listen(
                 silence_timeout_s=silence_timeout_s,
                 samplerate=samplerate,
                 should_abort=should_abort,
+                hint=hint,
             )
 
         # Raw mode is released here: the typed line below must not be eaten by

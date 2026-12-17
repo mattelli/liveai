@@ -76,11 +76,11 @@ def test_build_key_listener_no_speech_det_section():
     assert main_mod._build_key_listener(config) is None
 
 
-def test_build_key_listener_prints_hint(monkeypatch, capsys):
+def test_build_key_listener_prints_no_hint(monkeypatch, capsys):
+    """The keys are announced in the session banner, not at construction."""
     monkeypatch.setattr(keyboard_listener_mod, "supports_raw_keys", lambda *a: True)
     main_mod._build_key_listener(_cfg(_speech_det(keyboard_text_mode=True)))
-    out = capsys.readouterr().out
-    assert "keyboard" in out.lower() and "t" in out and "i" in out
+    assert capsys.readouterr().out == ""
 
 
 # ------------------------------------------------------------- main() wiring

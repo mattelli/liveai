@@ -70,8 +70,9 @@ def _fake_detector(audio=None, text="spoken text"):
     listen_calls = []
     transcribe_calls = []
 
-    def fake_listen(silence_timeout_s=None, samplerate=None, should_abort=None, **kw):
-        listen_calls.append({"should_abort": should_abort})
+    def fake_listen(silence_timeout_s=None, samplerate=None, should_abort=None,
+                    hint="", **kw):
+        listen_calls.append({"should_abort": should_abort, "hint": hint})
         if should_abort is not None and should_abort():
             return np.empty(0, dtype=np.int16)
         return _loud(4) if audio is None else audio
@@ -195,6 +196,85 @@ def test_c1_switch_aborts_recording_via_should_abort(monkeypatch):
         detector, 0.2, samplerate=8000, key_listener=listener
     )
     assert detector.listen_calls[0]["should_abort"] is not None
+
+
+def test_listen_receives_keyboard_hint(monkeypatch):
+    """The keys must stay visible while the mic listens."""
+    detector = _fake_detector(text="spoken text")
+    listener = FakeListener()
+    monkeypatch.setattr(aw, "read_text_line", lambda *a, **k: "")
+    _call(detector, listener)
+    assert detector.listen_calls[0]["hint"] == "[t] type · [i] edit"
+
+
+def test_listen_hint_reflects_configured_keys(monkeypatch):
+    detector = _fake_detector(text="spoken text")
+    listener = FakeListener()
+    listener.switch_key = "x"
+    listener.insert_key = ""
+    monkeypatch.setattr(aw, "read_text_line", lambda *a, **k: "")
+    _call(detector, listener)
+    assert detector.listen_calls[0]["hint"] == "[x] type"
+
+
+def test_plain_path_has_no_hint(monkeypatch):
+    """key_listener=None / not started: nothing extra is shown."""
+    detector = _fake_detector(text="spoken text")
+    monkeypatch.setattr(aw, "read_text_line", lambda *a, **k: "")
+    _call(detector, None)
+    assert detector.listen_calls[0]["hint"] == ""
+
+
+# ------------------------------------------------- hint rendering in listen()
+
+
+def _listen_self(show_levels=True):
+    import logging
+
+    return SimpleNamespace(
+        silence_threshold=100.0, show_levels=show_levels, device=FakeDevice(),
+        _stream_factory=None, _time_func=_Clock(),
+        logger=logging.getLogger("t"),
+    )
+
+
+def _run_listen(monkeypatch, hint, show_levels=True, level=0.5):
+    """Call SpeechDetector.listen with capture_speech stubbed to fire on_level."""
+
+    def fake_capture(**kw):
+        if kw.get("on_level") is not None:
+            kw["on_level"](level)
+        return np.empty(0, dtype=np.int16)
+
+    monkeypatch.setattr(aw, "capture_speech", fake_capture)
+    aw.SpeechDetector.listen(_listen_self(show_levels), silence_timeout_s=0.1, hint=hint)
+
+
+def test_listen_prints_one_time_hint_line(monkeypatch, capsys):
+    _run_listen(monkeypatch, "[t] type · [i] edit")
+    out = capsys.readouterr().out
+    assert "Listening" in out and "[t] type · [i] edit" in out
+
+
+def test_listen_keeps_hint_in_live_level_line(monkeypatch, capsys):
+    _run_listen(monkeypatch, "[t] type · [i] edit")
+    out = capsys.readouterr().out
+    assert "IN-Audio RMS" in out and out.count("[t] type · [i] edit") == 2
+
+
+def test_listen_without_hint_prints_nothing_extra(monkeypatch, capsys):
+    _run_listen(monkeypatch, "")
+    out = capsys.readouterr().out
+    assert "Listening" not in out
+    assert "[t]" not in out
+
+
+def test_listen_hint_visible_without_levels(monkeypatch, capsys):
+    """show_levels=false: the one-time line still advertises the keys."""
+    _run_listen(monkeypatch, "[t] type · [i] edit", show_levels=False)
+    out = capsys.readouterr().out
+    assert "[t] type · [i] edit" in out
+    assert "IN-Audio RMS" not in out
 
 
 def test_c1_empty_line_returns_empty_string_not_none(monkeypatch):

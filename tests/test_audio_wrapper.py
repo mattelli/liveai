@@ -56,6 +56,43 @@ def test_format_level_shown():
     assert "0.500" in s and "0.100" in s
 
 
+def test_format_level_appends_hint():
+    s = format_level(0.5, 0.1, show=True, hint="[t] type · [i] edit")
+    assert s.endswith("[t] type · [i] edit")
+
+
+def test_format_level_no_hint_unchanged():
+    assert format_level(0.5, 0.1, show=True) == format_level(
+        0.5, 0.1, show=True, hint="")
+
+
+def test_format_level_hidden_ignores_hint():
+    assert format_level(0.5, 0.1, show=False, hint="[t] type") == ""
+
+
+# ------------------------------------------------------- keyboard_hint
+
+
+def test_keyboard_hint_both_keys():
+    assert aw.keyboard_hint("t", "i") == "[t] type · [i] edit"
+
+
+def test_keyboard_hint_omits_disabled_key():
+    assert aw.keyboard_hint("t", "") == "[t] type"
+    assert aw.keyboard_hint("", "i") == "[i] edit"
+
+
+def test_keyboard_hint_empty_when_both_disabled():
+    assert aw.keyboard_hint("", "") == ""
+
+
+def test_keyboard_hint_is_re_exported_from_the_light_module():
+    """session.py must reach it without importing the audio stack."""
+    import src.keyboard_listener as mod
+
+    assert mod.keyboard_hint("t", "i") == aw.keyboard_hint("t", "i")
+
+
 # ---------------------------------------------------------------- A0 fakes
 
 

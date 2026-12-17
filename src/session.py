@@ -887,7 +887,10 @@ class ConversationSession:
             if multiline
             else "Enter accepts (multiline off)"
         )
+        keys_hint = self._keyboard_hint()
         plain = f"Agent ready. Tools are {tools}. Input: {input_hint}.{hint}"
+        if keys_hint:
+            plain += f" Voice keys: {keys_hint}."
         if ui is not None and not getattr(ui, "banner", True):
             cprint(plain, "green")
             return
@@ -915,6 +918,8 @@ class ConversationSession:
                 f"input multiline {'on' if multiline else 'off'} · "
                 + ("Esc+Enter accepts" if multiline else "Enter accepts")
             )
+            if keys_hint:
+                body.append(f"\nvoice keys {keys_hint}")
             Console().print(
                 Panel(
                     body,
@@ -926,6 +931,24 @@ class ConversationSession:
             )
         except ImportError:  # pragma: no cover - rich is a hard dependency
             cprint(plain, "green")
+
+    def _keyboard_hint(self) -> str:
+        """Voice-mode key hint for the banner ("" when the feature is off).
+
+        Only meaningful in voice mode: in chat mode stdin belongs to
+        prompt_toolkit, so the keys are never armed.
+        """
+        if not self._quit_on_prompt_interrupt:
+            return ""
+        speech_det = getattr(getattr(self.agent, "config", None), "speech_det", None)
+        if speech_det is None or not getattr(speech_det, "keyboard_text_mode", False):
+            return ""
+        from src.keyboard_listener import keyboard_hint
+
+        return keyboard_hint(
+            getattr(speech_det, "switch_key", "t"),
+            getattr(speech_det, "insert_key", "i"),
+        )
 
     def _multiline_enabled(self) -> bool:
         """``[input] multiline`` from config.toml (False when unset)."""

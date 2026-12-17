@@ -1147,6 +1147,76 @@ def test_gradient_logo_custom_art():
     assert "AB" in text.plain and "CD" in text.plain
 
 
+# ------------------------------------------------- voice keyboard keys in banner
+
+
+def _voice_agent(**speech_det):
+    agent = FakeAgent()
+    agent.config = SimpleNamespace(
+        ui=SimpleNamespace(banner=True, banner_logo=False),
+        speech_det=SimpleNamespace(**speech_det),
+    )
+    return agent
+
+
+def test_banner_shows_voice_keys_in_voice_mode(capsys):
+    agent = _voice_agent(keyboard_text_mode=True, switch_key="t", insert_key="i")
+    it = iter(["/quit"])
+    ConversationSession(agent, lambda: next(it),
+                        quit_on_prompt_interrupt=True).run()
+    out = capsys.readouterr().out
+    assert "[t] type" in out and "[i] edit" in out
+
+
+def test_banner_hides_voice_keys_when_disabled(capsys):
+    agent = _voice_agent(keyboard_text_mode=False)
+    it = iter(["/quit"])
+    ConversationSession(agent, lambda: next(it),
+                        quit_on_prompt_interrupt=True).run()
+    out = capsys.readouterr().out
+    assert "[t] type" not in out
+
+
+def test_banner_hides_voice_keys_in_chat_mode(capsys):
+    """Chat mode owns stdin via prompt_toolkit: the keys are never armed."""
+    agent = _voice_agent(keyboard_text_mode=True)
+    it = iter(["/quit"])
+    ConversationSession(agent, lambda: next(it),
+                        quit_on_prompt_interrupt=False).run()
+    out = capsys.readouterr().out
+    assert "[t] type" not in out
+
+
+def test_banner_shows_custom_keys(capsys):
+    agent = _voice_agent(keyboard_text_mode=True, switch_key="x", insert_key="")
+    it = iter(["/quit"])
+    ConversationSession(agent, lambda: next(it),
+                        quit_on_prompt_interrupt=True).run()
+    out = capsys.readouterr().out
+    assert "[x] type" in out and "[i] edit" not in out
+
+
+def test_banner_plain_line_shows_voice_keys(capsys):
+    """[ui] banner = false: the single-line banner carries the keys too."""
+    agent = _voice_agent(keyboard_text_mode=True, switch_key="t", insert_key="i")
+    agent.config.ui = SimpleNamespace(banner=False)
+    it = iter(["/quit"])
+    ConversationSession(agent, lambda: next(it),
+                        quit_on_prompt_interrupt=True).run()
+    out = capsys.readouterr().out
+    assert "Agent ready." in out and "[t] type" in out
+
+
+def test_banner_without_speech_det_section(capsys):
+    agent = FakeAgent()
+    agent.config = SimpleNamespace(ui=SimpleNamespace(banner=True, banner_logo=False))
+    it = iter(["/quit"])
+    ConversationSession(agent, lambda: next(it),
+                        quit_on_prompt_interrupt=True).run()
+    out = capsys.readouterr().out
+    assert "LiveAI" in out and "[t] type" not in out
+
+
 # ------------------------------------------- background results injection
 
 

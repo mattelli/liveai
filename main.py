@@ -140,11 +140,6 @@ def _build_key_listener(config):
         switch_key=getattr(speech_det, "switch_key", "t"),
         insert_key=getattr(speech_det, "insert_key", "i"),
     )
-    cprint(
-        f"⌨️  Voice keyboard text: '{listener.switch_key or '-'}' = type the prompt, "
-        f"'{listener.insert_key or '-'}' = edit the transcript",
-        "grey",
-    )
     return listener
 
 

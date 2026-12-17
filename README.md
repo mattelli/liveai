@@ -116,10 +116,14 @@ insert_key = "i"            # C2: finish recording, then replace/extend the tran
   extension. Enter sends the typed text, an empty line keeps the transcript.
 
 Keys are single characters and case-insensitive; set one to `""` to disable
-it. The whole feature is off when `keyboard_text_mode` is `false` or missing,
-and it also stays off when stdin is not a terminal (piped input), so scripts
-and non-interactive runs behave exactly as before. On Linux the terminal is
-put in raw mode only while the mic is listening and is always restored
+it. In voice mode the active keys are shown in the startup banner
+(`voice keys [t] type · [i] edit`) and stay visible while the mic is
+listening: a one-time `🎤 Listening ...  [t] type · [i] edit` line is printed,
+and the live RMS line repeats the hint when `show_levels = true`. The whole
+feature is off when `keyboard_text_mode` is `false` or missing, and it also
+stays off when stdin is not a terminal (piped input), so scripts and
+non-interactive runs behave exactly as before. On Linux the terminal is put
+in raw mode only while the mic is listening and is always restored
 afterwards; Windows uses `msvcrt`.
 
 ## LLM backend (OpenAI-compatible API)
