@@ -117,6 +117,33 @@ def parse_args(argv=None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _build_key_listener(config):
+    """Build a KeyListener from ``[speech_det]``, or None when disabled.
+
+    Reads ``keyboard_text_mode`` (master switch, default False when the
+    section/key is missing), ``switch_key`` (C1, default "t") and
+    ``insert_key`` (C2, default "i"). Returns None when the feature is off or
+    the module cannot be imported, so voice mode behaves as before.
+    """
+    speech_det = getattr(config, "speech_det", None)
+    if speech_det is None or not getattr(speech_det, "keyboard_text_mode", False):
+        return None
+    try:
+        from src.keyboard_listener import KeyListener  # lazy import
+    except ImportError:  # pragma: no cover - module always present
+        return None
+    listener = KeyListener(
+        switch_key=getattr(speech_det, "switch_key", "t"),
+        insert_key=getattr(speech_det, "insert_key", "i"),
+    )
+    cprint(
+        f"⌨️  Voice keyboard text: '{listener.switch_key or '-'}' = type the prompt, "
+        f"'{listener.insert_key or '-'}' = edit the transcript",
+        "grey",
+    )
+    return listener
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
     config = load_config(args.config)
@@ -158,6 +185,7 @@ def main(argv=None) -> int:
     _setup_monitor(config)    # bind the activity monitor when [agent] monitor is set
     _setup_scheduler(config)   # no-op when [delegation.scheduler] enabled is false/missing
     reader = None
+    key_listener = None
 
     try:
         if args.prompt is not None:
@@ -199,8 +227,10 @@ def main(argv=None) -> int:
                 cprint(f"❌ {exc} — install faster-whisper (see README / "
                        "setup-liveai-cpu.ps1), or use --chat.", "red")
                 return 1
+            key_listener = _build_key_listener(config)
             read_prompt = lambda: detector.listen_and_transcribe(  # noqa: E731
-                silence_timeout_s=config.speech_det.silence_timeout_s
+                silence_timeout_s=config.speech_det.silence_timeout_s,
+                key_listener=key_listener,
             )
 
         conversation_session = ConversationSession(
@@ -214,6 +244,8 @@ def main(argv=None) -> int:
     finally:
         if reader is not None:
             reader.close()
+        if key_listener is not None:
+            key_listener.close()  # defensive: the per-turn `with` already did it
         _stop_scheduler()  # no-op when the scheduler never started
 
 

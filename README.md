@@ -96,6 +96,32 @@ git clone https://huggingface.co/guillaumekln/faster-whisper-medium
 
 ```
 
+### Typing during voice mode (`[speech_det]` keyboard text)
+
+In voice mode (`main.py` without `--chat`) the mic listens and stdin is free,
+so two keys let you add typed text around the spoken prompt. Both are
+configurable in `config.toml` under `[speech_det]`:
+
+```toml
+keyboard_text_mode = true   # master switch: type-to-text while the mic listens
+switch_key = "t"            # C1: discard the recording and type the whole prompt
+insert_key = "i"            # C2: finish recording, then replace/extend the transcript
+```
+
+- **Switch key (`t`)** — while the mic is listening, press it to discard the
+  current recording; a hint is printed and you type the whole prompt. Enter
+  sends it, an empty line cancels the turn.
+- **Insert key (`i`)** — press it to let the recording finish and transcribe
+  normally; the transcript is printed and you may type a replacement or an
+  extension. Enter sends the typed text, an empty line keeps the transcript.
+
+Keys are single characters and case-insensitive; set one to `""` to disable
+it. The whole feature is off when `keyboard_text_mode` is `false` or missing,
+and it also stays off when stdin is not a terminal (piped input), so scripts
+and non-interactive runs behave exactly as before. On Linux the terminal is
+put in raw mode only while the mic is listening and is always restored
+afterwards; Windows uses `msvcrt`.
+
 ## LLM backend (OpenAI-compatible API)
 Run AI models from API-key providers through any OpenAI-compatible chat API
 (OpenAI, Mistral, Groq, OpenRouter, DeepSeek, Together, Gemini, xAI, ...)

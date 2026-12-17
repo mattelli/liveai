@@ -97,6 +97,9 @@ device = "cpu"
 compute_type = "int8"
 calibration_chunks = 20
 guard_factor = 1.0
+keyboard_text_mode = true   # master switch: type-to-text while the mic listens (voice mode)
+switch_key = "t"            # C1: discard the recording and type the whole prompt
+insert_key = "i"            # C2: finish recording, then replace/extend the transcript
 
 [speech_gen] # speech synthesis (TTS)
 model_path = ".res/voices/en_US-hfc_female-medium.onnx"

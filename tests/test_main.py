@@ -282,7 +282,7 @@ def test_voice_passes_speech_det_config(monkeypatch):
         def __init__(self, **kw):
             seen.update(kw)
 
-        def listen_and_transcribe(self, silence_timeout_s):
+        def listen_and_transcribe(self, silence_timeout_s, key_listener=None):
             return "/quit"
 
     class StubSession:

@@ -166,6 +166,18 @@ class KeyListener:
         self._stdin = stdin
         self.started = False
 
+    # ------------------------------------------------------------- accessors
+
+    @property
+    def switch_key(self) -> str:
+        """The configured C1 key (``""`` when disabled)."""
+        return self._switch
+
+    @property
+    def insert_key(self) -> str:
+        """The configured C2 key (``""`` when disabled)."""
+        return self._insert
+
     # ------------------------------------------------------- context manager
 
     def __enter__(self) -> "KeyListener":
