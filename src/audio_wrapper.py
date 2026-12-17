@@ -330,13 +330,11 @@ class SpeechDetector:
         speech was detected or when ``should_abort`` fired (see
         :func:`capture_speech`).
 
-        ``hint`` (e.g. ``"[t] type · [i] edit"``) is shown once when listening
-        starts and kept in the live RMS line, so the voice-mode keys stay
-        visible. Empty means "no keyboard text mode": nothing extra is shown.
+        ``hint`` (e.g. ``"[t] type · [i] edit"``) is appended to the live RMS
+        line, so the voice-mode keys stay visible while the mic listens. Empty
+        means "no keyboard text mode": nothing extra is shown.
         """
         self.logger.info(f"🎤 Listening ... (Silence timeout: {silence_timeout_s} s). Press Ctrl+C to quit.")
-        if hint:
-            cprint(f"🎤 Listening ...  {hint}", "grey", flush=True)
 
         def on_level(level: float) -> None:
             line = format_level(level, self.silence_threshold, self.show_levels, hint)

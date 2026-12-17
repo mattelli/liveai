@@ -250,16 +250,12 @@ def _run_listen(monkeypatch, hint, show_levels=True, level=0.5):
     aw.SpeechDetector.listen(_listen_self(show_levels), silence_timeout_s=0.1, hint=hint)
 
 
-def test_listen_prints_one_time_hint_line(monkeypatch, capsys):
-    _run_listen(monkeypatch, "[t] type · [i] edit")
-    out = capsys.readouterr().out
-    assert "Listening" in out and "[t] type · [i] edit" in out
-
-
 def test_listen_keeps_hint_in_live_level_line(monkeypatch, capsys):
+    """The keys are shown in the live RMS line while the mic listens."""
     _run_listen(monkeypatch, "[t] type · [i] edit")
     out = capsys.readouterr().out
-    assert "IN-Audio RMS" in out and out.count("[t] type · [i] edit") == 2
+    assert "IN-Audio RMS" in out
+    assert out.count("[t] type · [i] edit") == 1
 
 
 def test_listen_without_hint_prints_nothing_extra(monkeypatch, capsys):
@@ -269,12 +265,11 @@ def test_listen_without_hint_prints_nothing_extra(monkeypatch, capsys):
     assert "[t]" not in out
 
 
-def test_listen_hint_visible_without_levels(monkeypatch, capsys):
-    """show_levels=false: the one-time line still advertises the keys."""
+def test_listen_no_hint_when_levels_hidden(monkeypatch, capsys):
+    """show_levels=false: the level line is off, so the hint is not shown."""
     _run_listen(monkeypatch, "[t] type · [i] edit", show_levels=False)
     out = capsys.readouterr().out
-    assert "[t] type · [i] edit" in out
-    assert "IN-Audio RMS" not in out
+    assert out == ""
 
 
 def test_c1_empty_line_returns_empty_string_not_none(monkeypatch):
