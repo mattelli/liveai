@@ -7,6 +7,7 @@ Covers ``_build_key_listener`` and the ``[speech_det]`` config plumbing into
 import types
 
 import main as main_mod
+import src.keyboard_listener as keyboard_listener_mod
 import src.session as session_mod
 import src.live_ai as live_ai_mod
 
@@ -43,7 +44,8 @@ def test_build_key_listener_off_when_false():
     ) is None
 
 
-def test_build_key_listener_on_when_true():
+def test_build_key_listener_on_when_true(monkeypatch):
+    monkeypatch.setattr(keyboard_listener_mod, "supports_raw_keys", lambda *a: True)
     listener = main_mod._build_key_listener(
         _cfg(_speech_det(keyboard_text_mode=True))
     )
@@ -51,11 +53,22 @@ def test_build_key_listener_on_when_true():
     assert listener.switch_key == "t" and listener.insert_key == "i"
 
 
-def test_build_key_listener_uses_configured_keys():
+def test_build_key_listener_uses_configured_keys(monkeypatch):
+    monkeypatch.setattr(keyboard_listener_mod, "supports_raw_keys", lambda *a: True)
     listener = main_mod._build_key_listener(
         _cfg(_speech_det(keyboard_text_mode=True, switch_key="s", insert_key="e"))
     )
     assert listener.switch_key == "s" and listener.insert_key == "e"
+
+
+def test_build_key_listener_off_when_stdin_not_a_tty(monkeypatch, capsys):
+    """Piped stdin: no listener and no hint (Expected behavior 7)."""
+    monkeypatch.setattr(keyboard_listener_mod, "supports_raw_keys", lambda *a: False)
+    listener = main_mod._build_key_listener(
+        _cfg(_speech_det(keyboard_text_mode=True))
+    )
+    assert listener is None
+    assert capsys.readouterr().out == ""
 
 
 def test_build_key_listener_no_speech_det_section():
@@ -63,7 +76,8 @@ def test_build_key_listener_no_speech_det_section():
     assert main_mod._build_key_listener(config) is None
 
 
-def test_build_key_listener_prints_hint(capsys):
+def test_build_key_listener_prints_hint(monkeypatch, capsys):
+    monkeypatch.setattr(keyboard_listener_mod, "supports_raw_keys", lambda *a: True)
     main_mod._build_key_listener(_cfg(_speech_det(keyboard_text_mode=True)))
     out = capsys.readouterr().out
     assert "keyboard" in out.lower() and "t" in out and "i" in out
@@ -103,6 +117,7 @@ def _run_voice(monkeypatch, speech_det, seen):
 
 
 def test_main_passes_listener_when_enabled(monkeypatch):
+    monkeypatch.setattr(keyboard_listener_mod, "supports_raw_keys", lambda *a: True)
     seen = {}
     rc = _run_voice(monkeypatch, _speech_det(keyboard_text_mode=True), seen)
     assert rc == 0
@@ -118,6 +133,7 @@ def test_main_passes_none_when_disabled(monkeypatch):
 
 
 def test_main_passes_configured_keys(monkeypatch):
+    monkeypatch.setattr(keyboard_listener_mod, "supports_raw_keys", lambda *a: True)
     seen = {}
     _run_voice(
         monkeypatch,

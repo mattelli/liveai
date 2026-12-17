@@ -181,6 +181,26 @@ def test_non_tty_stdin_does_not_start():
     assert listener.poll() is None
 
 
+def test_supports_raw_keys_true_for_tty():
+    assert kl.supports_raw_keys(FakeTty(isatty=True)) is True
+
+
+def test_supports_raw_keys_false_for_pipe():
+    assert kl.supports_raw_keys(io.StringIO()) is False
+
+
+def test_supports_raw_keys_false_when_isatty_raises():
+    class Broken:
+        def isatty(self):
+            raise ValueError("closed")
+
+    assert kl.supports_raw_keys(Broken()) is False
+
+
+def test_supports_raw_keys_false_without_isatty():
+    assert kl.supports_raw_keys(object()) is False
+
+
 def test_broken_isatty_does_not_start():
     class Broken:
         def isatty(self):

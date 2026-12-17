@@ -129,8 +129,12 @@ def _build_key_listener(config):
     if speech_det is None or not getattr(speech_det, "keyboard_text_mode", False):
         return None
     try:
-        from src.keyboard_listener import KeyListener  # lazy import
+        from src.keyboard_listener import KeyListener, supports_raw_keys  # lazy import
     except ImportError:  # pragma: no cover - module always present
+        return None
+    if not supports_raw_keys():
+        # Piped stdin / pythonw.exe: the keys cannot be read, so stay silent
+        # and behave exactly as before.
         return None
     listener = KeyListener(
         switch_key=getattr(speech_det, "switch_key", "t"),

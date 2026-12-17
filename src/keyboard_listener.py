@@ -27,7 +27,7 @@ from __future__ import annotations
 import os
 import sys
 
-__all__ = ["KeyListener"]
+__all__ = ["KeyListener", "supports_raw_keys"]
 
 # A lone ESC is also the first byte of an arrow-key sequence (``\x1b[A``).
 # Single-character reads cannot tell them apart, so ESC is never mapped.
@@ -115,6 +115,20 @@ class _WindowsRawKeySource(_RawKeySource):
         return None
 
 
+def supports_raw_keys(stdin=None) -> bool:
+    """True when ``stdin`` is a terminal that can be put in raw mode.
+
+    ``False`` for piped input and for ``pythonw.exe``, where the feature is
+    unavailable and voice mode must behave as before.
+    """
+    stream = stdin if stdin is not None else sys.stdin
+    isatty = getattr(stream, "isatty", None)
+    try:
+        return bool(callable(isatty) and isatty())
+    except Exception:  # noqa: BLE001 - a broken stream means "no raw keys"
+        return False
+
+
 def _make_source(stdin=None) -> _RawKeySource | None:
     """Build the platform backend, or ``None`` when keys cannot be read.
 
@@ -123,11 +137,7 @@ def _make_source(stdin=None) -> _RawKeySource | None:
     degrades to today's behavior.
     """
     stream = stdin if stdin is not None else sys.stdin
-    isatty = getattr(stream, "isatty", None)
-    try:
-        if not callable(isatty) or not isatty():
-            return None
-    except Exception:  # noqa: BLE001 - a broken stream means "no raw keys"
+    if not supports_raw_keys(stream):
         return None
 
     if os.name == "nt":
