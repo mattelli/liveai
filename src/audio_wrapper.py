@@ -91,7 +91,7 @@ def format_level(rms: float, threshold: float, show: bool, hint: str = "") -> st
         return ""
     line = f"\rIN-Audio RMS: {rms:.3f} | Silence threshold [{threshold:.3f}] "
     if hint:
-        line += f"  {hint}"
+        line += f"  {hint}  "
     return line
 
 

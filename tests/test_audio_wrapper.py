@@ -58,7 +58,7 @@ def test_format_level_shown():
 
 def test_format_level_appends_hint():
     s = format_level(0.5, 0.1, show=True, hint="[t] type · [i] edit")
-    assert s.endswith("[t] type · [i] edit")
+    assert s.endswith("[t] type · [i] edit  ")
 
 
 def test_format_level_no_hint_unchanged():
